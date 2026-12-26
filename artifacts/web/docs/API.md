@@ -22,6 +22,7 @@ Todas as rotas de dados usam somente a casa ativa da sessão.
 | `GET /live/version` | `{"version": n}`; o navegador consulta a cada 3 s |
 | `POST /webhooks/evolution` | eventos da Evolution (rede privada) |
 | `GET/POST /dev/simulator` | só existe com `SIMULATOR=true` fora de produção |
+| `POST /dev/simulator/audio?phone=` | idem; corpo = arquivo de áudio, token no cabeçalho `X-CSRF-Token` |
 
 Filtros: `month`, `from`, `to`, `basis=cash|consumption`, `kind`, `category`, `member` (`familia` ou id),
 `payment`, `channel`, `status`, `wallet=cash|benefit`.

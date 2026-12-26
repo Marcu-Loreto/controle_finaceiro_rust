@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Simulador de conversa</h1>
-<p class="banner warn">Somente desenvolvimento. Nenhuma mensagem sai deste ambiente; a transcrição de áudio é simulada.</p>
+<p class="banner warn">Somente desenvolvimento. Nenhuma mensagem sai deste ambiente; arquivos de áudio são transcritos pelo Whisper neste ambiente.</p>
 {% if phones.is_empty() %}<section class="panel empty"><p>Vincule um número em <a href="/settings">Configurações</a> e depois envie o código VINCULAR por aqui.</p></section>{% else %}
 <form method="get" action="/dev/simulator" class="row"><label>Telefone<select name="phone" data-autosubmit>{% for ph in phones %}<option value="{{ ph.0 }}" {% if ph.0 == selected %}selected{% endif %}>{{ ph.1 }} · +{{ ph.0 }}</option>{% endfor %}</select></label></form>
 <section class="panel chat" aria-live="polite">{% if messages.is_empty() %}<p class="empty">Sem respostas ainda.</p>{% endif %}{% for m in messages %}<pre>{{ m }}</pre>{% endfor %}{% if status != "" %}<p class="muted" data-autorefresh>{{ status }}</p>{% endif %}</section>
 <form method="post" action="/dev/simulator" class="panel" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="phone" value="{{ selected }}">
 <label>Mensagem<input name="text" required maxlength="1000" autocomplete="off" autofocus></label>
-<label>Enviar como<select name="as"><option value="text">Texto</option><option value="audio">Áudio (transcrição simulada)</option></select></label><button type="submit">Enviar</button></form>
+<label>Enviar como<select name="as"><option value="text">Texto</option><option value="audio">Áudio simulado (o texto vira a transcrição)</option></select></label><button type="submit">Enviar</button></form>
+<form class="panel" data-audio-upload data-phone="{{ selected }}" data-max="{{ max_bytes }}"><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+<label>Arquivo de áudio (ogg, opus, mp3, m4a ou wav)<input type="file" name="file" required accept="audio/*,.ogg,.opus,.mp3,.m4a,.wav"></label>
+<p class="muted" role="status" data-audio-status>A transcrição pode levar cerca de 30 segundos. A resposta chega em texto.</p>
+<button type="submit">Enviar áudio</button></form>
 {% endif %}
 {% endblock %}

@@ -17,7 +17,7 @@ Atualizado em 26/12/2026.
 |---|---|
 | `cargo fmt --check` | sem diferenças |
 | `cargo clippy --all-targets -- -D warnings` | sem avisos |
-| `bash scripts/test.sh` | 14 unitários + 6 fluxos financeiros + 4 de conversa + 3 de jornada/parcial/alerta + 1 ASR real = 28 aprovados |
+| `bash scripts/test.sh` | 14 unitários + 6 fluxos financeiros + 4 de conversa + 3 de jornada/parcial/alerta + 2 ASR real = 29 aprovados |
 | `bash scripts/e2e.sh` | 13 cenários de navegador aprovados (360 e 1440 px) |
 | `bash scripts/test-backup.sh` | dado restaurado confere (banco descartável) |
 | `cargo build --release --locked` | ok |

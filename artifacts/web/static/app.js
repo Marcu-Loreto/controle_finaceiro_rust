@@ -66,6 +66,27 @@
     $$("button[type=submit]", f).forEach((b) => (b.disabled = true));
     const l = $("#loading"); if (l) l.hidden = false;
   });
+  // Simulador: envia o arquivo de áudio como corpo da requisição.
+  document.addEventListener("submit", async (e) => {
+    const f = e.target;
+    if (!f.matches("[data-audio-upload]")) return;
+    e.preventDefault();
+    const file = f.elements.file.files[0], status = $("[data-audio-status]", f), button = $("button", f);
+    if (!file) return;
+    if (file.size > Number(f.dataset.max)) { status.textContent = "Arquivo grande demais."; return; }
+    button.disabled = true;
+    status.textContent = "Enviando…";
+    try {
+      const r = await fetch(`/dev/simulator/audio?phone=${encodeURIComponent(f.dataset.phone)}`, {
+        method: "POST", headers: { "x-csrf-token": f.elements._csrf.value, "content-type": "application/octet-stream" }, body: file, redirect: "manual",
+      });
+      if (r.status !== 204) throw new Error();
+      location.assign(`/dev/simulator?phone=${encodeURIComponent(f.dataset.phone)}`);
+    } catch {
+      button.disabled = false;
+      status.textContent = "Não foi possível enviar. Recarregue a página e tente de novo.";
+    }
+  });
   window.addEventListener("pageshow", (e) => {
     if (!e.persisted) return;
     $$("form[data-sent]").forEach((f) => { delete f.dataset.sent; $$("button", f).forEach((b) => (b.disabled = false)); });

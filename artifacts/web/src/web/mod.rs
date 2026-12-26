@@ -95,7 +95,13 @@ async fn guard(
         .map(|c| c.value().to_string())
         .unwrap_or_default();
     let token = csrf_token(&st.cfg.secret, &seed, &session);
-    if req.method() == Method::POST && !path.starts_with("/webhooks/") {
+    // Envio de arquivo: o token vai no cabeçalho (outra origem não consegue defini-lo).
+    let header_token = req
+        .headers()
+        .get("x-csrf-token")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|sent| same(sent, &token));
+    if req.method() == Method::POST && !path.starts_with("/webhooks/") && !header_token {
         let (parts, body) = req.into_parts();
         let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
@@ -416,10 +422,15 @@ pub fn router(st: AppState) -> Router {
         .route_service("/sw.js", file("sw.js"))
         .route_service("/manifest.webmanifest", file("manifest.webmanifest"));
     if st.cfg.simulator && !st.cfg.production {
-        app = app.route(
-            "/dev/simulator",
-            get(hooks::simulator).post(hooks::simulate),
-        );
+        app = app
+            .route(
+                "/dev/simulator",
+                get(hooks::simulator).post(hooks::simulate),
+            )
+            .route(
+                "/dev/simulator/audio",
+                post(hooks::simulate_audio).layer(DefaultBodyLimit::max(st.cfg.audio_max_bytes)),
+            );
     }
     app.fallback(|| async { error_page(StatusCode::NOT_FOUND, "Página não encontrada.") })
         .layer(middleware::from_fn_with_state(st.clone(), guard))

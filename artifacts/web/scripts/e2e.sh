@@ -7,6 +7,9 @@ cargo build --locked
 psql "$TEST_DATABASE_URL" -qc 'CREATE DATABASE e2e'
 export DATABASE_URL="${TEST_DATABASE_URL%/*}/e2e" REDIS_URL="$TEST_REDIS_URL" PORT=18765 SIMULATOR=true COOKIE_CROSS_SITE=false
 export APP_BASE_URL="http://localhost:$PORT" SESSION_SECRET="segredo-exclusivo-do-teste-de-navegador"
+if [ -x .local-data/bin/whisper-cli ] && [ -f .local-data/models/ggml-base.bin ]; then
+  export WHISPER_BIN="$PWD/.local-data/bin/whisper-cli" WHISPER_MODEL="$PWD/.local-data/models/ggml-base.bin"
+fi
 ./target/debug/casa-web & web=$!
 for _ in $(seq 1 60); do curl -fsS "$APP_BASE_URL/health" >/dev/null 2>&1 && break; sleep 0.5; done
 ./target/debug/casa-worker & worker=$!

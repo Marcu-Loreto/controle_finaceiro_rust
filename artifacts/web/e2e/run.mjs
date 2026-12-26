@@ -167,6 +167,11 @@ try {
     await send(code, "vinculado");
     await send("Gastei 250 reais de gasolina no Pix", "Confira antes de salvar");
     await send("1", "Salvo.");
+    if (process.env.WHISPER_BIN) {
+      await page.getByLabel(/Arquivo de áudio/).setInputFiles("tests/fixtures/gasto_ptbr.ogg");
+      await page.getByRole("button", { name: "Enviar áudio" }).click();
+      await page.locator(".chat pre", { hasText: "Transcrição do Whisper" }).waitFor({ timeout: 90000 });
+    }
     await noOverflow(page, "simulador 360");
     await page.screenshot({ path: `${SHOTS}/conversa-360.png`, fullPage: true });
   });

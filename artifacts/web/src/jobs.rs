@@ -6,6 +6,7 @@ use crate::{
     integrations::{asr, evolution},
     ledger, money,
 };
+use base64::Engine;
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike, Utc};
 use chrono_tz::America::Sao_Paulo;
 use sqlx::{Connection, PgConnection};
@@ -111,7 +112,16 @@ async fn respond_event(
     } else {
         ev.body.clone().unwrap_or_default()
     };
-    let replies = dialog::handle(st, conn, &contact, &text).await?;
+    let mut replies = dialog::handle(st, conn, &contact, &text).await?;
+    // No teste com arquivo, mostra o que o Whisper entendeu.
+    if st.cfg.simulator
+        && ev
+            .media
+            .as_ref()
+            .is_some_and(|m| m.get("simulatorAudio").is_some())
+    {
+        replies.insert(0, format!("Transcrição do Whisper: “{}”", text.trim()));
+    }
     Ok(replies)
 }
 
@@ -140,6 +150,20 @@ async fn transcript(
         }
     }
     let ask_text = |why: &str| Err(format!("{why} Pode escrever em texto?"));
+    // Arquivo enviado pelo simulador: passa pelo FFmpeg e Whisper reais, sem a Evolution.
+    if st.cfg.simulator && !st.cfg.production {
+        if let Some(data) = media.get("simulatorAudio").and_then(|v| v.as_str()) {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .map_err(anyhow::Error::from)?;
+            return Ok(match asr::transcribe(&st.cfg, &bytes).await {
+                Ok(t) => Ok(Some(t)),
+                Err(asr::AsrError::Invalid(m)) => ask_text(m),
+                Err(asr::AsrError::Unavailable) => ask_text("Não consigo ouvir áudios agora."),
+                Err(asr::AsrError::Failed) => ask_text("Não consegui transcrever o áudio."),
+            });
+        }
+    }
     if evolution::audio_seconds(&media).is_some_and(|s| s > u64::from(st.cfg.audio_max_secs)) {
         return Ok(ask_text("O áudio é longo demais."));
     }

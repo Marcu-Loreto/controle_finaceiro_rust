@@ -12,7 +12,8 @@ se `REDIS_URL` não existir, inicia o web (aplica migrations) e o worker. Usa o 
 Sem `EVOLUTION_URL`, o **simulador** fica ativo (somente desenvolvimento) em `/dev/simulator`.
 Necessário: segredo `SESSION_SECRET` (16+ caracteres).
 
-Áudio real (opcional): `bash artifacts/web/scripts/setup-whisper.sh` e reinicie.
+Áudio real (opcional): `bash artifacts/web/scripts/setup-whisper.sh` e reinicie. Depois, em `/dev/simulator`, use
+**Enviar áudio** para mandar um arquivo gravado; o Whisper transcreve e a resposta vem em texto.
 
 ## Primeiro lançamento
 1. Abra a prévia → **Criar conta** (senha de 10+ caracteres).
