@@ -1,103 +1,186 @@
 # Casa em Dia
 
-Orçamento familiar em português: várias casas isoladas, lançamentos, cartões e parcelas, VR/VA, recorrências,
-limites, metas, relatórios (CSV/XLSX), PWA e um assistente **determinístico** de WhatsApp (sem IA generativa).
-Escrito em Rust. Código em [`artifacts/web`](artifacts/web).
+Orçamento familiar em português do Brasil. A família registra cada compra uma única vez, pelo celular, pelo
+computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda vai vencer e quanto deve sobrar.
 
-Documentos: [STACK.md](STACK.md) · [PROGRESS.md](PROGRESS.md) · [API e webhooks](artifacts/web/docs/API.md)
+- [Funcionalidades](#funcionalidades)
+- [Como funciona](#como-funciona)
+- [Como se cadastrar](#como-se-cadastrar)
+- [Como adicionar informações](#como-adicionar-informações)
+- [WhatsApp e áudio](#whatsapp-e-áudio)
+- [Instalação](#instalação)
+- [Backup, atualização e senha](#manutenção)
+- [Para quem desenvolve](#para-quem-desenvolve)
+- [Situação atual e limitações](#situação-atual-e-limitações)
 
-## Run no Replit (sem Docker)
-Clique em **Run** (ou reinicie o workflow `artifacts/web: web`). `artifacts/web/run.sh` compila, sobe um Redis local
-se `REDIS_URL` não existir, inicia o web (aplica migrations) e o worker. Usa o `DATABASE_URL` do projeto.
-Sem `EVOLUTION_URL`, o **simulador** fica ativo (somente desenvolvimento) em `/dev/simulator`.
-Necessário: segredo `SESSION_SECRET` (16+ caracteres).
+## Funcionalidades
 
-Áudio real (opcional): `bash artifacts/web/scripts/setup-whisper.sh` e reinicie. Depois, em `/dev/simulator`, use
-**Enviar áudio** para mandar um arquivo gravado; o Whisper transcreve e a resposta vem em texto.
+| Área | O que faz |
+|---|---|
+| Casas | Várias casas isoladas; convites de uso único; administradores e membros |
+| Lançamentos | Receitas, despesas e transferências; previstos e realizados; correção, lixeira e histórico |
+| Pagamento parcial | Paga ou recebe parte de uma conta ou fatura; o restante continua pendente |
+| Cartões | Fechamento e vencimento, parcelas com centavos exatos, pagamento de fatura sem duplicar gasto |
+| Vale-refeição e alimentação | Carteiras separadas, que não se misturam com o dinheiro |
+| Planejamento | Contas mensais recorrentes, limites por categoria e metas |
+| Painel | Saldo projetado e realizado, comprometimento da renda, categorias e 12 meses |
+| Relatórios | Filtros e exportação para CSV e Excel (XLSX) |
+| Avisos | Limite, vencimento, atraso, falta de dinheiro e resumos, com horário de silêncio |
+| WhatsApp | Lançar e consultar por texto ou áudio, sempre com confirmação antes de salvar |
+| Celular | Pode ser adicionado à tela inicial; tema claro e escuro |
 
-## Primeiro lançamento
-1. Abra a prévia → **Criar conta** (senha de 10+ caracteres).
-2. **Criar casa** com um nome.
-3. Toque em **+**, digite `250,00`, escolha **gasolina**, mantenha **Pix** → **Salvar**.
-4. O Início mostra o valor em “Despesas pagas”.
+## Como funciona
 
-Pela conversa: Configurações → WhatsApp → informe seu telefone → **Vincular número** → abra o simulador,
-envie o `VINCULAR 123456` exibido e depois `Gastei 250 reais de gasolina no Pix` e `1`.
+```
+Celular / computador ──► aplicação web ──► PostgreSQL (dados)
+                                             ▲
+WhatsApp ──► Evolution API ──► aplicação ──► fila ──► worker ──► resposta em texto
+                                                        │
+                                                        └─ áudio: FFmpeg + Whisper (no próprio computador)
+```
 
-Convidar alguém: Configurações → **Criar convite** → envie o link (uso único, 48 h).
+- Escrito em **Rust**, com páginas geradas no servidor. Código em [`artifacts/web`](artifacts/web).
+- O assistente segue **regras fixas**; não usa IA generativa. O Whisper serve apenas para transcrever.
+- O **saldo projetado** é o saldo atual, mais o que ainda falta receber no mês, menos o que falta pagar e o que está atrasado.
+- O dinheiro é guardado em centavos inteiros, sem erros de arredondamento.
 
-## Pagar só uma parte
-Abra o lançamento previsto → **Pagar só uma parte** → valor e data. O original fica com o saldo restante.
-Em **Cartões**, preencha “Valor” para pagar parte da fatura (vazio = tudo).
+## Como se cadastrar
 
-## Testes
+1. Abra o endereço do aplicativo e toque em **Criar conta**: nome, e-mail e senha de 10 ou mais caracteres.
+2. Em **Criar uma casa**, dê um nome. Quem cria é o administrador.
+3. Para chamar outra pessoa: **Mais → Configurações e membros → Criar convite** e envie o link a ela
+   (vale 48 horas, uma única vez). Ela cria a própria conta e aceita o convite.
+
+O e-mail serve só como identificação; o aplicativo não envia e-mails.
+
+## Como adicionar informações
+
+**Para começar certo**, em **Configurações → Carteiras e saldo inicial**, informe quanto há hoje na conta.
+
+| Quero… | Onde |
+|---|---|
+| Lançar despesa ou receita | Botão **+** → tipo, valor, categoria, pagamento → **Salvar** |
+| Registrar uma conta que ainda vai vencer | No **+**, escolha a situação **Prevista** e informe o vencimento |
+| Marcar como paga, pagar parte, corrigir ou excluir | **Lançamentos** → toque no item |
+| Desfazer uma exclusão | **Mais → Lixeira** |
+| Cadastrar cartão | **Mais → Cartões e faturas → Novo cartão** (apelido, nunca o número) |
+| Comprar parcelado | No **+**, pagamento **Crédito**, escolha o cartão e o número de parcelas |
+| Pagar a fatura | **Cartões**: deixe o valor vazio para pagar tudo |
+| Conta que se repete todo mês | **Mais → Orçamento e recorrências → Nova recorrência** |
+| Definir limite de uma categoria | **Orçamento → Limites por categoria** |
+| Criar uma meta | **Mais → Metas → Nova meta** |
+| Criar categorias ou ensinar palavras ao assistente | **Configurações → Categorias** e **Sinônimos da conversa** |
+| Ligar avisos | **Configurações → Meus avisos** |
+| Exportar para planilha | **Relatórios** → filtre → **Exportar CSV** ou **XLSX** |
+
+**Exemplo:** toque em **+**, digite `250,00`, escolha **gasolina**, mantenha **Pix** e toque em **Salvar**.
+
+## WhatsApp e áudio
+
+Depois de conectar um **número dedicado** (veja a instalação):
+
+1. O administrador abre **Configurações → WhatsApp**, escolhe o membro, informa o telefone com DDD e toca em **Vincular número**.
+2. Do próprio telefone, essa pessoa envia ao número da casa o texto `VINCULAR 123456` exibido (10 minutos, 5 tentativas).
+
+| Você envia | O assistente |
+|---|---|
+| `Gastei 250 reais de gasolina no Pix` | Monta a despesa e pede confirmação |
+| `supermercado 380` | Pergunta como foi o pagamento |
+| `Recebi 5 mil de salário` | Monta a receita |
+| `Quanto gastamos no supermercado?` | Responde o total, com link |
+| `saldo`, `contas a pagar`, `últimos gastos`, `gastos no cartão` | Consulta |
+| `painel`, `relatório de gasolina deste mês` | Envia o link |
+| `1` confirmar · `2` corrigir · `3` cancelar | Decide o rascunho |
+| `menu` | Mostra a ajuda |
+| `trocar casa` | Para quem participa de mais de uma casa |
+
+**Áudio:** fale a mesma frase. O Whisper (gratuito) transcreve no próprio computador e a resposta vem **só em texto**.
+O áudio não é guardado. Confira sempre o resumo antes de confirmar.
+
+## Instalação
+
+### O que é preciso
+- PC com Linux (Ubuntu recomendado), processador x86 de 64 bits, ligado o tempo todo.
+- **4 GB de memória no mínimo (8 GB ideal)**, 20 GB livres, de preferência em SSD, e internet (cabo é melhor).
+- Para o WhatsApp: um número **que não seja o seu pessoal**.
+
+### Passo a passo
+Copie o arquivo [`instalar.sh`](instalar.sh) para o PC e rode:
+
+```bash
+sudo apt update && sudo apt install -y curl
+bash instalar.sh
+```
+
+O arquivo sozinho basta: ele baixa o projeto para `~/casa-em-dia`, oferece instalar o Docker, gera todas as senhas,
+constrói e inicia tudo. A primeira construção demora bastante. Depois abra `http://localhost:8080` no PC.
+
+### Acesso pelo celular (Tailscale, gratuito para uso pessoal)
+1. Instale o [Tailscale](https://tailscale.com/download) no PC (`curl -fsSL https://tailscale.com/install.sh | sh` e
+   `sudo tailscale up`) e nos celulares, todos na mesma conta.
+2. Rode `bash instalar.sh` de novo e aceite publicar na rede Tailscale. Se o Tailscale pedir para ativar HTTPS, siga o link que ele mostrar.
+3. Use o endereço `https://…ts.net` exibido. Os links enviados pelo WhatsApp passam a usar esse endereço.
+
+Nenhuma porta do roteador precisa ser aberta. Abrir pelo IP da rede com `http://` **não funciona**: o login exige HTTPS.
+
+### Conectar o WhatsApp
+```bash
+bash ~/casa-em-dia/instalar.sh whatsapp
+```
+Siga as instruções exibidas para ler o QR code. A Evolution API usa uma conexão **não oficial** com o WhatsApp,
+e o número pode ser bloqueado.
+
+### Servidor com domínio público (opcional)
+Para uma VPS com domínio e portas 80/443: em `artifacts/web`, copie `.env.example` para `.env`, preencha e rode
+`docker compose up -d --build`. O Caddy cria o HTTPS e bloqueia `/webhooks/*` para fora. A criação da instância da
+Evolution é a mesma do `instalar.sh whatsapp` (veja [API e webhooks](artifacts/web/docs/API.md)).
+
+## Manutenção
+
+| Tarefa | Comando (em `~/casa-em-dia`) |
+|---|---|
+| Fazer backup (copie o arquivo para outro aparelho) | `bash instalar.sh backup` |
+| Atualizar o programa (mantém dados e senhas; faça backup antes) | `bash instalar.sh atualizar` |
+| Ver se está tudo no ar | `cd artifacts/web && docker compose -f compose.yaml -f compose.home.yaml ps` |
+| Link de nova senha | `bash instalar.sh senha pessoa@exemplo.com` |
+
+**Restaurar um backup (substitui os dados atuais):**
+```bash
+cd ~/casa-em-dia/artifacts/web
+D="docker compose -f compose.yaml -f compose.home.yaml"
+$D stop app worker
+$D exec -T postgres pg_restore -U casa -d casa --clean --if-exists --no-owner --single-transaction --exit-on-error < ../../backups/ARQUIVO.dump
+$D start app worker
+```
+
+**Esqueceu a senha?** O administrador gera um link em **Configurações → Membros → Link de nova senha**.
+Se for o único administrador, use o comando `senha` acima. Trocar a própria senha: **Mais → Minha senha**.
+
+O arquivo `artifacts/web/.env` contém as senhas do sistema: guarde uma cópia segura e não o envie ao GitHub.
+
+## Para quem desenvolve
+
+No Replit, use **Run**: `artifacts/web/run.sh` sobe web, worker e um Redis local. Sem Evolution configurada, o
+simulador fica em `/dev/simulator` (só em desenvolvimento). Para testar áudio real:
+`bash artifacts/web/scripts/setup-whisper.sh` e reinicie.
+
 ```bash
 cd artifacts/web
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
-bash scripts/test.sh           # PostgreSQL e Redis descartáveis em /tmp; todos os testes
-bash scripts/e2e.sh            # navegador (Chromium): login, lançamento, filtros, exportação, celular
-bash scripts/test-backup.sh    # backup e restauração em banco descartável
+bash scripts/test.sh           # banco e Redis descartáveis
+bash scripts/e2e.sh            # navegador (Chromium)
+bash scripts/test-backup.sh
 cargo build --release --locked
 ```
-`cargo test` sozinho roda só os testes unitários; os de integração aparecem como *ignored* porque exigem o banco descartável.
 
-## VPS com Docker Compose
-Requisitos: Docker + Compose, domínio apontando para o servidor, portas 80/443. Recomendado ≥ 2 GB de RAM (+ swap).
-```bash
-cd artifacts/web
-cp .env.example .env         # preencha; gere cada segredo com: openssl rand -hex 32
-docker compose build --build-arg CARGO_BUILD_JOBS=1    # 1 vCPU: compile com um job
-docker compose up -d
-docker compose ps
-```
-O Caddy emite o HTTPS de `SITE_ADDRESS` e responde 404 para `/webhooks/*`. Banco e Redis não são expostos.
+Documentos: [STACK.md](STACK.md) · [PROGRESS.md](PROGRESS.md) · [API e webhooks](artifacts/web/docs/API.md)
 
-### Instância da Evolution API (2.3.8)
-A Evolution fica disponível só em `127.0.0.1:8081`. Do seu computador: `ssh -L 8081:127.0.0.1:8081 usuario@servidor`.
-Use um **número dedicado** e substitua `SUA_CHAVE` por `EVOLUTION_API_KEY`:
-```bash
-curl -X POST http://127.0.0.1:8081/instance/create -H 'apikey: SUA_CHAVE' -H 'content-type: application/json' \
-  -d '{"instanceName":"casa","integration":"WHATSAPP-BAILEYS","qrcode":true}'
-curl http://127.0.0.1:8081/instance/connect/casa -H 'apikey: SUA_CHAVE'   # QR code para parear
-docker compose exec app casa-web set-webhook http://app:8080/webhooks/evolution
-```
-O nome da instância deve ser igual a `EVOLUTION_INSTANCE`.
+## Situação atual e limitações
 
-### Vincular um WhatsApp
-Administrador: Configurações → WhatsApp → membro + telefone com DDD → **Vincular número**. Do próprio telefone,
-envie `VINCULAR <código>` ao número da casa (10 min, 5 tentativas). Revogação é imediata na mesma tela.
-Quem participa de várias casas escolhe a casa pelo número; envie `trocar casa` para mudar.
-
-### Transcrição
-Padrão: o worker converte com FFmpeg e chama `whisper-cli` local (uma transcrição por vez, temporários apagados).
-O serviço `transcription-model` baixa e confere o modelo Base. Outro modelo: ajuste `WHISPER_MODEL_FILE`,
-`WHISPER_MODEL_SHA256` e `WHISPER_MODEL`. Alternativa HTTP (whisper-server):
-`ASR_HTTP_URL=http://transcription:8090/inference docker compose --profile asr-http up -d`.
-TranscreveZap não foi implementado porque seu contrato não foi fornecido. Sem transcrição, o assistente pede texto.
-
-### Backup e restauração
-```bash
-docker compose exec -T postgres pg_dump -U casa -Fc --no-owner casa > casa.dump
-# restaurar (SUBSTITUI os dados): pare app e worker antes
-docker compose stop app worker
-docker compose exec -T postgres pg_restore -U casa -d casa --clean --if-exists --no-owner --single-transaction --exit-on-error < casa.dump
-docker compose start app worker
-```
-Fora do Compose: `scripts/backup.sh` e `CONFIRMAR=sim scripts/restore.sh arquivo`. Guarde cópias fora do servidor.
-A sessão do WhatsApp fica nos volumes `evolution-*`; se perdida, basta parear novamente.
-
-## Publicação no Replit
-Não foi publicado. A publicação atual é *autoscale*, que desliga sem tráfego: o **worker** (WhatsApp, alertas,
-recorrências em segundo plano) não é confiável nesse modo. Use uma VM reservada ou a VPS. No Replit o esquema do banco
-de produção é criado pelo fluxo de publicação (`RUN_MIGRATIONS` fica desligado em produção).
-
-## Economia: 1 vCPU (medido neste workspace, não é garantia)
-| Item | Medida |
-|---|---|
-| `casa-web` / `casa-worker` (release, ociosos) | ≈ 12 MB / 10 MB de RSS |
-| Redis | ≈ 8 MB |
-| whisper.cpp Base, 1 núcleo | ≈ 32 s por áudio curto, pico ≈ 380 MB |
-| `GET /health` local, 100 chamadas em série | p95 < 1 ms (não representa páginas nem carga) |
-
-Enquanto transcreve, o worker não processa outras mensagens. Evolution, PostgreSQL em contêiner e o Compose completo
-**não** foram medidos.
+- Testado em ambiente de desenvolvimento. **Ainda não testados em uso real:** a construção e execução com Docker, o
+  `instalar.sh` num PC de verdade, o Tailscale e o WhatsApp com a Evolution API (só com serviço simulado).
+- A transcrição foi testada apenas com voz sintética, e errou parte da frase. Em um núcleo do servidor de testes,
+  um áudio curto levou cerca de 32 segundos; num PC antigo pode demorar mais.
+- Enquanto transcreve um áudio, o assistente não processa outras mensagens.
+- Não há envio de e-mail.
+- Publicação no Replit em modo *autoscale* não é indicada: o worker precisa ficar sempre ligado.

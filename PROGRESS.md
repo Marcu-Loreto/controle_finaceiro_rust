@@ -84,3 +84,9 @@ v1.0 automatizada em `tests/journey.rs` (WhatsApp por webhook sintético).
 5. Recuperação de senha depende do administrador da casa ou de quem opera o sistema (ver `artifacts/web/docs/API.md`).
 6. Campos de data e mês seguem o idioma do navegador (valores exibidos são DD/MM/AAAA).
 7. Editar "esta e as futuras" muda descrição, valor, categoria e responsável; para mudar o dia ou a forma de pagamento, encerre a série e crie outra.
+
+## Instalação doméstica
+`instalar.sh` + `artifacts/web/compose.home.yaml` (sem domínio; HTTPS pelo Tailscale). Verificado: sintaxe, ShellCheck,
+`docker compose config`, ensaio com Docker simulado (senhas geradas e preservadas) e build de produção a partir do pacote.
+**Não verificado:** execução real com Docker, Tailscale e `instalar.sh whatsapp`. O modo “arquivo sozinho” depende de o
+GitHub estar atualizado com esta versão.

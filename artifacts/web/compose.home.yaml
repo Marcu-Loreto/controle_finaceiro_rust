@@ -1,0 +1,8 @@
+# Instalação em casa (PC sempre ligado), sem domínio público. Usado junto com compose.yaml:
+#   docker compose -f compose.yaml -f compose.home.yaml up -d --build
+# O app escuta só no próprio PC; o acesso pelos celulares é feito pelo Tailscale (HTTPS).
+services:
+  proxy:
+    profiles: ["public"]
+  app:
+    ports: ["127.0.0.1:8080:8080"]
