@@ -3,6 +3,7 @@
 Orçamento familiar em português do Brasil. A família registra cada compra uma única vez, pelo celular, pelo
 computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda vai vencer e quanto deve sobrar.
 
+- [Guia rápido: Windows e WhatsApp](#guia-rápido-windows-com-docker-desktop-e-whatsapp)
 - [Funcionalidades](#funcionalidades)
 - [Como funciona](#como-funciona)
 - [Como se cadastrar](#como-se-cadastrar)
@@ -12,6 +13,71 @@ computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda
 - [Backup, atualização e senha](#manutenção)
 - [Para quem desenvolve](#para-quem-desenvolve)
 - [Situação atual e limitações](#situação-atual-e-limitações)
+
+## Guia rápido: Windows com Docker Desktop e WhatsApp
+
+**Antes de começar**
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) instalado, **aberto** e já iniciado.
+- [Git](https://git-scm.com/download/win), ou use o download em ZIP.
+- De preferência 8 GB de memória e uns 20 GB livres em disco.
+- Dois números de WhatsApp: um **dedicado** ao assistente (não use o pessoal) e o seu, para conversar com ele.
+
+### 1. Baixar o projeto
+No PowerShell:
+
+```powershell
+git clone https://github.com/Marcu-Loreto/controle_finaceiro_rust.git
+cd controle_finaceiro_rust
+```
+
+Sem Git: no GitHub, **Code → Download ZIP**, extraia e abra o PowerShell dentro da pasta extraída.
+
+### 2. Instalar e iniciar
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+```
+
+O script gera as senhas, constrói e inicia tudo. A primeira construção demora bastante. Ao terminar, abra
+`http://localhost:8080`, toque em **Criar conta** e depois crie a casa.
+
+### 3. Conectar o WhatsApp
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalar.ps1 whatsapp
+```
+
+1. Abra `http://127.0.0.1:8081/manager`.
+2. Entre com o valor de `EVOLUTION_API_KEY`, que está no arquivo `artifacts\web\.env`.
+3. Abra a instância `casa` e mostre o QR code.
+4. No celular do número dedicado: **WhatsApp → Aparelhos conectados → Conectar um aparelho**.
+
+### 4. Testar
+1. No app, em **Configurações → WhatsApp**, escolha o membro, informe o seu telefone com DDD e toque em **Vincular número**.
+2. Do seu celular, envie ao número dedicado o texto `VINCULAR` com o código exibido.
+3. Envie `menu`. Depois `mercado 25`, responda `Pix` e confirme com `1`.
+4. Confira no app se a despesa apareceu.
+5. Envie um áudio curto, como "gastei dez reais de lanche no pix". A resposta vem em texto.
+
+### Se algo falhar
+Copie as últimas linhas do erro. Se o app abrir, mas o WhatsApp não responder:
+
+```powershell
+cd artifacts\web
+docker compose -f compose.yaml -f compose.home.yaml ps
+docker compose -f compose.yaml -f compose.home.yaml logs --tail 50 app worker
+```
+
+**Nunca compartilhe o arquivo `.env`**: ele contém as senhas.
+
+### Uso no dia a dia
+| Tarefa | Comando (na pasta do projeto) |
+|---|---|
+| Fazer backup | `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 backup` |
+| Link de nova senha | `powershell -ExecutionPolicy Bypass -File .\instalar.ps1 senha pessoa@exemplo.com` |
+| Atualizar (faça backup antes) | `git pull` e depois `powershell -ExecutionPolicy Bypass -File .\instalar.ps1` |
+
+Para ficar 24 horas no ar, desative a suspensão do Windows e marque o Docker Desktop para abrir com o sistema.
+
+> Este roteiro ainda não foi executado num Windows com Docker real; pode ser necessário algum ajuste.
 
 ## Funcionalidades
 
@@ -115,16 +181,8 @@ bash instalar.sh
 O arquivo sozinho basta: ele baixa o projeto para `~/casa-em-dia`, oferece instalar o Docker, gera todas as senhas,
 constrói e inicia tudo. A primeira construção demora bastante. Depois abra `http://localhost:8080` no PC.
 
-### Windows com Docker Desktop (para testar ou usar no próprio PC)
-Abra o Docker Desktop, extraia o pacote (`tar -xzf casa-em-dia.tar.gz`) e, no PowerShell, na mesma pasta:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\casa-em-dia\instalar.ps1
-powershell -ExecutionPolicy Bypass -File .\casa-em-dia\instalar.ps1 whatsapp
-```
-
-Também existem `backup` e `senha pessoa@exemplo.com`. Para ficar 24 horas no ar, desative a suspensão do Windows e
-marque o Docker Desktop para iniciar com o sistema. Acesso pelo navegador: `http://localhost:8080`.
+### Windows com Docker Desktop
+Siga o [guia rápido do Windows](#guia-rápido-windows-com-docker-desktop-e-whatsapp).
 
 ### Acesso pelo celular (Tailscale, gratuito para uso pessoal)
 1. Instale o [Tailscale](https://tailscale.com/download) no PC (`curl -fsSL https://tailscale.com/install.sh | sh` e

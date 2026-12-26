@@ -58,3 +58,9 @@ Thumbs.db
 target/
 artifacts/web/.local-data/
 entrega/
+
+# Senhas e backups da instalação local
+.env
+.env.*
+!.env.example
+backups/
