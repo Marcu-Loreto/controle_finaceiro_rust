@@ -27,6 +27,7 @@ pub struct Wallet {
 #[template(path = "settings.html")]
 struct SettingsTemplate {
     p: Page,
+    me: Uuid,
     members: Vec<Member>,
     phones: Vec<(Uuid, String, String)>,
     categories: Vec<Category>,
@@ -40,8 +41,17 @@ struct SettingsTemplate {
     notifications: Vec<(String, String)>,
     invite_link: String,
     phone_code: String,
+    reset_link: String,
     instance: String,
     simulator: bool,
+}
+
+/// Segredos exibidos uma única vez, na resposta da ação que os criou.
+#[derive(Default)]
+struct Shown {
+    invite_link: String,
+    phone_code: String,
+    reset_link: String,
 }
 
 async fn view(
@@ -49,8 +59,7 @@ async fn view(
     house: &House,
     csrf: &Csrf,
     ok: &str,
-    invite_link: String,
-    phone_code: String,
+    shown: Shown,
 ) -> Result<Response> {
     let hid = house.actor.household;
     let l = lookups(st, hid).await?;
@@ -90,6 +99,7 @@ async fn view(
         .await?;
     render(SettingsTemplate {
         p: Page::new(house, csrf, "Configurações", "more", ok),
+        me: house.actor.user,
         member_options: options(
             members.iter().map(|m| (m.0.to_string(), m.1.clone())),
             &house.actor.user.to_string(),
@@ -155,8 +165,9 @@ async fn view(
                 )
             })
             .collect(),
-        invite_link,
-        phone_code,
+        invite_link: shown.invite_link,
+        phone_code: shown.phone_code,
+        reset_link: shown.reset_link,
         instance: st.cfg.instance.clone(),
         simulator: st.cfg.simulator,
     })
@@ -168,15 +179,7 @@ pub async fn page(
     Extension(csrf): Extension<Csrf>,
     Query(q): QueryMap,
 ) -> Result<Response> {
-    view(
-        &st,
-        &house,
-        &csrf,
-        field(&q, "ok"),
-        String::new(),
-        String::new(),
-    )
-    .await
+    view(&st, &house, &csrf, field(&q, "ok"), Shown::default()).await
 }
 
 fn name_field(f: &HashMap<String, String>, k: &str) -> Result<String> {
@@ -208,6 +211,7 @@ pub async fn action(
             | "new-wallet"
             | "revoke-invites"
             | "house"
+            | "password-reset"
     );
     if admin_only {
         household::require_admin(&mut *st.db.acquire().await?, a).await?;
@@ -216,15 +220,11 @@ pub async fn action(
     Ok(match action.as_str() {
         "invite" => {
             let token = household::create_invite(&st.db, a, field(&f, "role")).await?;
-            view(
-                &st,
-                &house,
-                &csrf,
-                "salvo",
-                format!("{}/join#{token}", st.cfg.app_base_url),
-                String::new(),
-            )
-            .await?
+            let shown = Shown {
+                invite_link: format!("{}/join#{token}", st.cfg.app_base_url),
+                ..Shown::default()
+            };
+            view(&st, &house, &csrf, "salvo", shown).await?
         }
         "revoke-invites" => {
             sqlx::query("UPDATE invites SET revoked_at=now() WHERE household_id=$1 AND used_at IS NULL AND revoked_at IS NULL").bind(hid).execute(&st.db).await?;
@@ -236,6 +236,15 @@ pub async fn action(
             household::set_member(&st.db, a, target, role).await?;
             done("salvo")
         }
+        "password-reset" => {
+            let target = uuid_field(&f, "user").ok_or(AppError::NotFound)?;
+            let token = household::create_password_reset(&st.db, a, target).await?;
+            let shown = Shown {
+                reset_link: format!("{}/reset#{token}", st.cfg.app_base_url),
+                ..Shown::default()
+            };
+            view(&st, &house, &csrf, "", shown).await?
+        }
         "phone" => {
             let member = uuid_field(&f, "user").ok_or(AppError::NotFound)?;
             let code = household::create_phone_challenge(
@@ -246,7 +255,11 @@ pub async fn action(
                 field(&f, "phone"),
             )
             .await?;
-            view(&st, &house, &csrf, "", String::new(), code).await?
+            let shown = Shown {
+                phone_code: code,
+                ..Shown::default()
+            };
+            view(&st, &house, &csrf, "", shown).await?
         }
         "revoke-phone" => {
             household::revoke_phone(&st.db, a, uuid_field(&f, "id").ok_or(AppError::NotFound)?)

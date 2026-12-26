@@ -17,7 +17,7 @@ Atualizado em 26/12/2026.
 |---|---|
 | `cargo fmt --check` | sem diferenças |
 | `cargo clippy --all-targets -- -D warnings` | sem avisos |
-| `bash scripts/test.sh` | 14 unitários + 6 fluxos financeiros + 4 de conversa + 3 de jornada/parcial/alerta + 2 ASR real = 29 aprovados |
+| `bash scripts/test.sh` | 14 unitários + 6 fluxos financeiros + 4 de conversa + 3 de jornada/parcial/alerta + 4 de senha + 2 ASR real = 33 aprovados |
 | `bash scripts/e2e.sh` | 13 cenários de navegador aprovados (360 e 1440 px) |
 | `bash scripts/test-backup.sh` | dado restaurado confere (banco descartável) |
 | `cargo build --release --locked` | ok |
@@ -33,6 +33,7 @@ Atualizado em 26/12/2026.
 | Webhook 3x, confirmação simultânea, reinício do worker, cancelar/expirar, revogação | `chat_flows.rs` |
 | Tabela de exemplos, grupo, própria, desconhecido, links | `required_conversation_examples`, `webhook_rejects_untrusted_and_deduplicates` |
 | Áudio válido/inválido, falha de ASR | `audio_and_delivery_against_simulated_services` (**simulado**), `real_asr.rs` (**real**) |
+| Troca de senha, link de uso único, sem revelar contas, isolamento entre casas | `password.rs` |
 | Editar ocorrências futuras, resumos semanal/mensal, horário silencioso | `recurrence_future_edit_and_periodic_summaries`, `jobs::tests` |
 
 ### Real × simulado
@@ -80,6 +81,6 @@ v1.0 automatizada em `tests/journey.rs` (WhatsApp por webhook sintético).
 2. `docker compose build && up` numa máquina com Docker; medir memória na VPS de 1 vCPU.
 3. Avaliar transcrição com áudios humanos.
 4. Publicação (não autorizada/não feita); ver restrição do *autoscale* no README.
-5. Fora do pedido e ausente: troca/recuperação de senha.
+5. Recuperação de senha depende do administrador da casa ou de quem opera o sistema (ver `artifacts/web/docs/API.md`).
 6. Campos de data e mês seguem o idioma do navegador (valores exibidos são DD/MM/AAAA).
 7. Editar "esta e as futuras" muda descrição, valor, categoria e responsável; para mudar o dia ou a forma de pagamento, encerre a série e crie outra.

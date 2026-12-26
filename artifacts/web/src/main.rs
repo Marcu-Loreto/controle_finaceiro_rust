@@ -1,4 +1,6 @@
-use casa_em_dia::{AppState, config::Config, integrations::evolution, web};
+use casa_em_dia::{
+    AppState, config::Config, error::AppError, household, integrations::evolution, web,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -23,6 +25,24 @@ async fn main() -> anyhow::Result<()> {
         println!(
             "Webhook configurado (Evolution API {}).",
             evolution::VERSION
+        );
+        return Ok(());
+    }
+    // Recuperação para quem não tem administrador que ajude: casa-web reset-password-link email
+    if let Some("reset-password-link") = std::env::args().nth(1).as_deref() {
+        let email = std::env::args()
+            .nth(2)
+            .ok_or_else(|| anyhow::anyhow!("informe o e-mail da conta"))?;
+        let st = AppState::connect(cfg).await?;
+        let token = household::operator_password_reset(&st.db, &email)
+            .await
+            .map_err(|e| match e {
+                AppError::NotFound => anyhow::anyhow!("nenhuma conta com este e-mail"),
+                e => anyhow::anyhow!(e.message()),
+            })?;
+        println!(
+            "Link de uso único, válido por 1 hora. Entregue somente à própria pessoa:\n{}/reset#{token}",
+            st.cfg.app_base_url
         );
         return Ok(());
     }

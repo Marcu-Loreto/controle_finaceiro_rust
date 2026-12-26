@@ -9,6 +9,8 @@ Todas as rotas de dados usam somente a casa ativa da sessão.
 |---|---|
 | `GET /health` | `200 {"status":"ok"}`; `503` sem banco |
 | `GET/POST /login`, `/register`; `POST /logout` | contas (Argon2id; limite de tentativas) |
+| `GET/POST /account` | trocar a própria senha; encerra as demais sessões |
+| `GET /forgot`; `GET/POST /reset` | instruções (página fixa) e nova senha por link de uso único (código no fragmento `#`) |
 | `GET/POST /households`; `POST /households/select`; `GET/POST /join` | casas e convites (código no fragmento `#`) |
 | `GET /dashboard?month=AAAA-MM` | painel |
 | `GET /transactions`, `/expenses`, `/income` | extrato; filtros abaixo |
@@ -26,6 +28,14 @@ Todas as rotas de dados usam somente a casa ativa da sessão.
 
 Filtros: `month`, `from`, `to`, `basis=cash|consumption`, `kind`, `category`, `member` (`familia` ou id),
 `payment`, `channel`, `status`, `wallet=cash|benefit`.
+
+## Recuperação de senha
+Nenhuma mensagem é enviada. O link vale 1 hora, uma única vez, e um novo link invalida o anterior.
+- **Administrador da casa:** Configurações → Membros → “Link de nova senha” (`POST /settings/password-reset`).
+  Só para quem participa apenas de casas que ele administra.
+- **Quem opera o sistema** (ex.: administrador único): em `artifacts/web`, com `DATABASE_URL`, `SESSION_SECRET`
+  e `APP_BASE_URL` do ambiente onde a conta existe: `cargo run --bin casa-web -- reset-password-link pessoa@exemplo.com`.
+  Confira antes a identidade de quem pede.
 
 ## Critérios de cálculo
 - **Caixa**: realizados pela data de liquidação; pendentes pelo vencimento. Atrasados anteriores só no mês corrente.

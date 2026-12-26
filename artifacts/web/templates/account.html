@@ -1,0 +1,18 @@
+{% extends "plain.html" %}
+{% block content %}
+<section class="panel">
+<h1>Minha senha</h1>
+<p class="muted">{{ user }}, ao trocar a senha os outros aparelhos conectados saem. Este continua conectado.</p>
+{% if changed %}<p class="banner ok" role="status">Senha alterada. As outras sessões foram encerradas.</p>{% endif %}
+{% if error != "" %}<p class="banner warn" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/account">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label>Senha atual<input type="password" name="current" required autocomplete="current-password"></label>
+  <label>Nova senha<input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
+  <label>Repita a nova senha<input type="password" name="confirm" required minlength="10" autocomplete="new-password"></label>
+  <small class="muted">Mínimo de 10 caracteres.</small>
+  <button type="submit">Trocar senha</button>
+</form>
+<p><a href="/dashboard">Voltar</a></p>
+</section>
+{% endblock %}

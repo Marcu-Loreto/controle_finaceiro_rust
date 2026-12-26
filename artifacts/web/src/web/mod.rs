@@ -381,6 +381,12 @@ pub fn router(st: AppState) -> Router {
         .route("/login", get(auth::login_page).post(auth::login))
         .route("/register", get(auth::register_page).post(auth::register))
         .route("/logout", post(auth::logout))
+        .route("/forgot", get(auth::forgot_page))
+        .route("/reset", get(auth::reset_page).post(auth::reset))
+        .route(
+            "/account",
+            get(auth::account_page).post(auth::change_password),
+        )
         .route(
             "/households",
             get(auth::households).post(auth::create_household),

@@ -72,16 +72,21 @@ async fn verify_password(password: String, hash: String) -> Result<bool> {
     .map_err(anyhow::Error::from)?)
 }
 
-pub async fn register(db: &PgPool, name: &str, email: &str, password: &str) -> Result<Uuid> {
-    let (name, email) = (name.trim(), email.trim().to_lowercase());
-    if name.is_empty() || name.len() > 80 || !email.contains('@') || email.len() > 200 {
-        return Err(AppError::invalid("Informe nome e e-mail válidos."));
-    }
+fn check_password(password: &str) -> Result<()> {
     if password.len() < 10 || password.len() > 200 {
         return Err(AppError::invalid(
             "A senha precisa ter ao menos 10 caracteres.",
         ));
     }
+    Ok(())
+}
+
+pub async fn register(db: &PgPool, name: &str, email: &str, password: &str) -> Result<Uuid> {
+    let (name, email) = (name.trim(), email.trim().to_lowercase());
+    if name.is_empty() || name.len() > 80 || !email.contains('@') || email.len() > 200 {
+        return Err(AppError::invalid("Informe nome e e-mail válidos."));
+    }
+    check_password(password)?;
     let id = Uuid::new_v4();
     let hash = hash_password(password.to_string()).await?;
     let res = sqlx::query("INSERT INTO users (id,email,name,password_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING")
@@ -120,7 +125,13 @@ pub async fn record_attempt(db: &PgPool, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn authenticate(db: &PgPool, email: &str, password: &str, origin: &str) -> Result<Uuid> {
+/// Retorna o usuário e o hash conferido, para a sessão só nascer se a senha não mudou no meio.
+pub async fn authenticate(
+    db: &PgPool,
+    email: &str,
+    password: &str,
+    origin: &str,
+) -> Result<(Uuid, String)> {
     let email = email.trim().to_lowercase();
     let (by_mail, by_origin) = (
         format!("login:{}", sha(&email)),
@@ -134,17 +145,207 @@ pub async fn authenticate(db: &PgPool, email: &str, password: &str, origin: &str
             .fetch_optional(db)
             .await?;
     if let Some((id, hash)) = row {
-        if verify_password(password.to_string(), hash).await? {
+        if verify_password(password.to_string(), hash.clone()).await? {
             sqlx::query("DELETE FROM login_attempts WHERE key=$1")
                 .bind(&by_mail)
                 .execute(db)
                 .await?;
-            return Ok(id);
+            return Ok((id, hash));
         }
     }
     record_attempt(db, &by_mail).await?;
     record_attempt(db, &by_origin).await?;
     Err(AppError::invalid("E-mail ou senha incorretos."))
+}
+
+/// Grava a nova senha e encerra sessões (menos `keep`), links pendentes e bloqueio de login.
+async fn replace_password(
+    conn: &mut PgConnection,
+    user: Uuid,
+    hash: &str,
+    keep: Option<&str>,
+) -> Result<()> {
+    let email: String =
+        sqlx::query_scalar("UPDATE users SET password_hash=$2 WHERE id=$1 RETURNING lower(email)")
+            .bind(user)
+            .bind(hash)
+            .fetch_one(&mut *conn)
+            .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id=$1 AND token_hash IS DISTINCT FROM $2")
+        .bind(user)
+        .bind(keep)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL")
+        .bind(user)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM login_attempts WHERE key=$1")
+        .bind(format!("login:{}", sha(&email)))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Troca pelo próprio usuário: exige a senha atual e mantém somente a sessão em uso.
+pub async fn change_password(
+    db: &PgPool,
+    user: Uuid,
+    session_hash: &str,
+    current: &str,
+    new: &str,
+) -> Result<()> {
+    let key = format!("password:{user}");
+    rate_limit(db, &key, 5).await?;
+    let old: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id=$1")
+        .bind(user)
+        .fetch_one(db)
+        .await?;
+    if !verify_password(current.to_string(), old.clone()).await? {
+        record_attempt(db, &key).await?;
+        return Err(AppError::invalid("Senha atual incorreta."));
+    }
+    check_password(new)?;
+    let hash = hash_password(new.to_string()).await?;
+    let mut tx = db.begin().await?;
+    // Outra troca ou redefinição concluída nesse intervalo tem precedência.
+    let unchanged: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM users WHERE id=$1 AND password_hash=$2 FOR UPDATE")
+            .bind(user)
+            .bind(old)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if unchanged.is_none() {
+        return Err(AppError::invalid("Senha atual incorreta."));
+    }
+    replace_password(&mut tx, user, &hash, Some(session_hash)).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Um administrador só redefine a senha de quem participa apenas de casas que ele administra;
+/// do contrário o link daria acesso a dados de outra casa.
+async fn can_reset(conn: &mut PgConnection, a: Actor, target: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT $2 <> $3
+           AND EXISTS (SELECT 1 FROM members WHERE household_id=$1 AND user_id=$2 AND role='admin' AND active)
+           AND EXISTS (SELECT 1 FROM members WHERE household_id=$1 AND user_id=$3 AND active)
+           AND NOT EXISTS (SELECT 1 FROM members t WHERE t.user_id=$3 AND t.active AND NOT EXISTS
+             (SELECT 1 FROM members m WHERE m.household_id=t.household_id AND m.user_id=$2 AND m.role='admin' AND m.active))",
+    )
+    .bind(a.household)
+    .bind(a.user)
+    .bind(target)
+    .fetch_one(conn)
+    .await?)
+}
+
+const RESET_MINUTES: i32 = 60;
+
+async fn insert_reset(conn: &mut PgConnection, user: Uuid, by: Option<Actor>) -> Result<String> {
+    let token = random_token();
+    // Só o link mais recente vale.
+    sqlx::query("UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL")
+        .bind(user)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO password_resets (token_hash,user_id,created_by,household_id,expires_at) VALUES ($1,$2,$3,$4,now() + make_interval(mins => $5))")
+        .bind(sha(&token))
+        .bind(user)
+        .bind(by.map(|a| a.user))
+        .bind(by.map(|a| a.household))
+        .bind(RESET_MINUTES)
+        .execute(conn)
+        .await?;
+    Ok(token)
+}
+
+/// Link para um membro da casa, entregue pessoalmente pelo administrador.
+pub async fn create_password_reset(db: &PgPool, a: Actor, target: Uuid) -> Result<String> {
+    let mut tx = db.begin().await?;
+    require_admin(&mut tx, a).await?;
+    role(&mut tx, a.household, target)
+        .await
+        .map_err(|_| AppError::NotFound)?;
+    if !can_reset(&mut tx, a, target).await? {
+        return Err(AppError::invalid(
+            "Não é possível gerar o link para esta conta por aqui. Peça a quem opera o sistema.",
+        ));
+    }
+    let token = insert_reset(&mut tx, target, Some(a)).await?;
+    audit(
+        &mut tx,
+        a,
+        "member",
+        Some(target),
+        "link de nova senha criado",
+        serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+/// Uso exclusivo de quem opera o sistema (linha de comando), nunca de uma rota web.
+pub async fn operator_password_reset(db: &PgPool, email: &str) -> Result<String> {
+    let mut tx = db.begin().await?;
+    let user: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE lower(email)=$1 FOR UPDATE")
+        .bind(email.trim().to_lowercase())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let token = insert_reset(&mut tx, user, None).await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+/// Consome o link e define a senha; todas as sessões da conta são encerradas.
+pub async fn reset_password(db: &PgPool, token: &str, new: &str) -> Result<()> {
+    let invalid = || AppError::invalid("Link inválido, usado ou expirado.");
+    let token_hash = sha(token.trim());
+    let user: Uuid = sqlx::query_scalar(
+        "SELECT user_id FROM password_resets WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()",
+    )
+    .bind(&token_hash)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(invalid)?;
+    check_password(new)?;
+    let hash = hash_password(new.to_string()).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT 1 FROM users WHERE id=$1 FOR UPDATE")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let (created_by, household): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "UPDATE password_resets SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now() RETURNING created_by, household_id",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(invalid)?;
+    if let (Some(admin), Some(household)) = (created_by, household) {
+        // A situação pode ter mudado desde a emissão do link.
+        let a = Actor {
+            household,
+            user: admin,
+        };
+        if !can_reset(&mut tx, a, user).await? {
+            return Err(invalid());
+        }
+        audit(
+            &mut tx,
+            Actor { household, user },
+            "member",
+            Some(user),
+            "senha redefinida por link",
+            serde_json::json!({}),
+        )
+        .await?;
+    }
+    replace_password(&mut tx, user, &hash, None).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub async fn create_household(db: &PgPool, user: Uuid, name: &str) -> Result<Uuid> {
