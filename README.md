@@ -4,6 +4,7 @@ Orçamento familiar em português do Brasil. A família registra cada compra uma
 computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda vai vencer e quanto deve sobrar.
 
 - [Guia rápido: Windows e WhatsApp](#guia-rápido-windows-com-docker-desktop-e-whatsapp)
+- [Linux](#guia-rápido-linux) · [macOS](#guia-rápido-macos) · [iPhone e iPad](#iphone-e-ipad)
 - [Funcionalidades](#funcionalidades)
 - [Como funciona](#como-funciona)
 - [Como se cadastrar](#como-se-cadastrar)
@@ -78,6 +79,96 @@ docker compose -f compose.yaml -f compose.home.yaml logs --tail 50 app worker
 Para ficar 24 horas no ar, desative a suspensão do Windows e marque o Docker Desktop para abrir com o sistema.
 
 > Este roteiro ainda não foi executado num Windows com Docker real; pode ser necessário algum ajuste.
+
+## Guia rápido: Linux
+
+Para Ubuntu ou Debian em PC x86 de 64 bits, com pelo menos 4 GB de memória (ideal 8 GB) e 20 GB livres.
+
+```bash
+sudo apt update && sudo apt install -y curl git
+git clone https://github.com/Marcu-Loreto/controle_finaceiro_rust.git ~/casa-em-dia
+cd ~/casa-em-dia
+bash instalar.sh
+```
+
+O instalador oferece instalar o Docker, gera as senhas, constrói e inicia tudo. Depois abra `http://localhost:8080`
+e crie a conta e a casa. Para o WhatsApp:
+
+```bash
+bash instalar.sh whatsapp
+```
+
+Leia o QR code e faça o teste como nos passos [3](#3-conectar-o-whatsapp) e [4](#4-testar) do guia do Windows
+(o arquivo de senhas é `artifacts/web/.env`). Backup, atualização e senha: veja [Manutenção](#manutenção).
+
+Sem Git, basta copiar o arquivo [`instalar.sh`](instalar.sh) para o PC e rodar `bash instalar.sh`: ele baixa o resto.
+
+## Guia rápido: macOS
+
+O `instalar.sh` é só para Linux e **não roda no Mac**; aqui os passos são manuais. Instale o
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) e o Git (`xcode-select --install`), abra o Docker
+Desktop e reserve para ele pelo menos 4 GB de memória. Os comandos abaixo são para o **Terminal**, todos na mesma janela.
+
+**1. Baixar e gerar as senhas** (o bloco não altera um `.env` que já exista):
+
+```bash
+git clone https://github.com/Marcu-Loreto/controle_finaceiro_rust.git ~/casa-em-dia
+cd ~/casa-em-dia/artifacts/web
+if [ ! -f .env ]; then
+  cp .env.example .env && chmod 600 .env
+  for k in SESSION_SECRET POSTGRES_PASSWORD EVOLUTION_DB_PASSWORD EVOLUTION_API_KEY WEBHOOK_SECRET; do
+    sed -i '' "s|^$k=.*|$k=$(openssl rand -hex 32)|" .env
+  done
+  sed -i '' -e 's|^SITE_ADDRESS=.*|SITE_ADDRESS=desativado|' -e 's|^APP_BASE_URL=.*|APP_BASE_URL=http://localhost:8080|' .env
+fi
+```
+
+**2. Construir e iniciar:**
+
+```bash
+d() { docker compose -f compose.yaml -f compose.home.yaml "$@"; }
+d build app && d up -d
+```
+
+Abra `http://localhost:8080` no **Chrome ou Firefox** (o Safari pode não manter o login em endereço `http`).
+
+**3. Conectar o WhatsApp:**
+
+```bash
+key=$(sed -n 's/^EVOLUTION_API_KEY=//p' .env)
+curl -X POST http://127.0.0.1:8081/instance/create -H "apikey: $key" -H 'content-type: application/json' \
+  -d '{"instanceName":"casa","integration":"WHATSAPP-BAILEYS","qrcode":true}'
+d exec -T app casa-web set-webhook http://app:8080/webhooks/evolution
+```
+
+Leia o QR code e faça o teste como nos passos [3](#3-conectar-o-whatsapp) (itens 1 a 4) e [4](#4-testar) do guia do Windows.
+
+**Dia a dia** (em uma janela nova, repita antes o `cd` e a linha `d() { … }`):
+
+| Tarefa | Comando |
+|---|---|
+| Backup | `mkdir -p ../../backups && d exec -T postgres pg_dump -U casa -Fc --no-owner casa > ../../backups/casa-$(date +%Y%m%d-%H%M%S).dump` |
+| Atualizar (faça backup antes) | `git pull && d build app && d up -d` |
+| Link de nova senha | `d exec -T app casa-web reset-password-link pessoa@exemplo.com` |
+
+Em Mac com chip Apple (M1 ou mais novo), a construção ainda não foi verificada.
+
+## iPhone e iPad
+
+O iPhone e o iPad **não hospedam o sistema** (não rodam Docker). Ele fica instalado num computador com Linux,
+Windows ou Mac, que precisa estar ligado; o aparelho da Apple apenas acessa.
+
+1. Instale o [Tailscale](https://tailscale.com/download) no computador e no iPhone, com a mesma conta.
+2. Publique o app na rede Tailscale, para ter um endereço `https`:
+   - **Linux:** rode `bash instalar.sh` de novo e aceite a publicação.
+   - **Windows ou Mac:** rode `tailscale serve --bg 8080`, coloque o endereço `https://…ts.net` exibido em
+     `APP_BASE_URL`, no arquivo `artifacts/web/.env`, e reinicie com o comando abaixo, na pasta `artifacts/web`:
+     `docker compose -f compose.yaml -f compose.home.yaml up -d`
+   (No Mac, se o comando `tailscale` não for encontrado, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.)
+3. No iPhone, abra esse endereço no **Safari** e entre na sua conta.
+4. Toque em **Compartilhar → Adicionar à Tela de Início**.
+
+O assistente também funciona pelo WhatsApp do iPhone, depois de vincular o número em **Configurações → WhatsApp**.
 
 ## Funcionalidades
 
@@ -166,23 +257,13 @@ O áudio não é guardado. Confira sempre o resumo antes de confirmar.
 ## Instalação
 
 ### O que é preciso
-- PC com Linux (Ubuntu recomendado), processador x86 de 64 bits, ligado o tempo todo.
+- Computador ligado o tempo todo: Linux (Ubuntu recomendado) ou Windows em x86 de 64 bits, ou Mac.
 - **4 GB de memória no mínimo (8 GB ideal)**, 20 GB livres, de preferência em SSD, e internet (cabo é melhor).
 - Para o WhatsApp: um número **que não seja o seu pessoal**.
 
-### Passo a passo
-Copie o arquivo [`instalar.sh`](instalar.sh) para o PC e rode:
-
-```bash
-sudo apt update && sudo apt install -y curl
-bash instalar.sh
-```
-
-O arquivo sozinho basta: ele baixa o projeto para `~/casa-em-dia`, oferece instalar o Docker, gera todas as senhas,
-constrói e inicia tudo. A primeira construção demora bastante. Depois abra `http://localhost:8080` no PC.
-
-### Windows com Docker Desktop
-Siga o [guia rápido do Windows](#guia-rápido-windows-com-docker-desktop-e-whatsapp).
+### Passo a passo por sistema
+[Windows](#guia-rápido-windows-com-docker-desktop-e-whatsapp) · [Linux](#guia-rápido-linux) ·
+[macOS](#guia-rápido-macos) · [iPhone e iPad](#iphone-e-ipad)
 
 ### Acesso pelo celular (Tailscale, gratuito para uso pessoal)
 1. Instale o [Tailscale](https://tailscale.com/download) no PC (`curl -fsSL https://tailscale.com/install.sh | sh` e
@@ -249,7 +330,7 @@ Documentos: [STACK.md](STACK.md) · [PROGRESS.md](PROGRESS.md) · [API e webhook
 ## Situação atual e limitações
 
 - Testado em ambiente de desenvolvimento. **Ainda não testados em uso real:** a construção e execução com Docker, o
-  `instalar.sh` e o `instalar.ps1` num PC de verdade, o Tailscale e o WhatsApp com a Evolution API (só com serviço simulado).
+  `instalar.sh` e o `instalar.ps1` num PC de verdade, o roteiro do macOS, o acesso por iPhone, o Tailscale e o WhatsApp com a Evolution API (só com serviço simulado).
 - A transcrição foi testada apenas com voz sintética, e errou parte da frase. Em um núcleo do servidor de testes,
   um áudio curto levou cerca de 32 segundos; num PC antigo pode demorar mais.
 - Enquanto transcreve um áudio, o assistente não processa outras mensagens.
