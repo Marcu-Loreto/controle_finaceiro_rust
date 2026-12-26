@@ -115,6 +115,17 @@ bash instalar.sh
 O arquivo sozinho basta: ele baixa o projeto para `~/casa-em-dia`, oferece instalar o Docker, gera todas as senhas,
 constrói e inicia tudo. A primeira construção demora bastante. Depois abra `http://localhost:8080` no PC.
 
+### Windows com Docker Desktop (para testar ou usar no próprio PC)
+Abra o Docker Desktop, extraia o pacote (`tar -xzf casa-em-dia.tar.gz`) e, no PowerShell, na mesma pasta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\casa-em-dia\instalar.ps1
+powershell -ExecutionPolicy Bypass -File .\casa-em-dia\instalar.ps1 whatsapp
+```
+
+Também existem `backup` e `senha pessoa@exemplo.com`. Para ficar 24 horas no ar, desative a suspensão do Windows e
+marque o Docker Desktop para iniciar com o sistema. Acesso pelo navegador: `http://localhost:8080`.
+
 ### Acesso pelo celular (Tailscale, gratuito para uso pessoal)
 1. Instale o [Tailscale](https://tailscale.com/download) no PC (`curl -fsSL https://tailscale.com/install.sh | sh` e
    `sudo tailscale up`) e nos celulares, todos na mesma conta.
@@ -180,7 +191,7 @@ Documentos: [STACK.md](STACK.md) · [PROGRESS.md](PROGRESS.md) · [API e webhook
 ## Situação atual e limitações
 
 - Testado em ambiente de desenvolvimento. **Ainda não testados em uso real:** a construção e execução com Docker, o
-  `instalar.sh` num PC de verdade, o Tailscale e o WhatsApp com a Evolution API (só com serviço simulado).
+  `instalar.sh` e o `instalar.ps1` num PC de verdade, o Tailscale e o WhatsApp com a Evolution API (só com serviço simulado).
 - A transcrição foi testada apenas com voz sintética, e errou parte da frase. Em um núcleo do servidor de testes,
   um áudio curto levou cerca de 32 segundos; num PC antigo pode demorar mais.
 - Enquanto transcreve um áudio, o assistente não processa outras mensagens.
