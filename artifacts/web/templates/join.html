@@ -1,0 +1,13 @@
+{% extends "plain.html" %}
+{% block content %}
+<section class="panel">
+<h1>Entrar numa casa</h1>
+<p class="muted">{{ user }}, cole o código do convite. Ele vale por 48 horas e só pode ser usado uma vez.</p>
+<form method="post" action="/join">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label>Código do convite<input name="code" required autocomplete="off" data-from-hash></label>
+  <button type="submit">Aceitar convite</button>
+</form>
+<p><a href="/households">Voltar</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t.description }}</h1>
+<section class="panel"><p class="big-number small">{{ item.amount }}</p><p><em class="tag {{ item.status }}">{{ item.status }}</em> {{ item.date }} · {{ item.meta }}</p>
+{% if t.note != "" %}<p>{{ t.note }}</p>{% endif %}
+<div class="row">
+{% if t.deleted %}
+  <form method="post" action="/transactions/{{ t.id }}/restore"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button type="submit">Desfazer exclusão</button></form>
+{% else %}
+  {% if t.status == "planned" %}{% if t.invoice_id.is_some() %}<a class="button" href="/cards">Pagar pela fatura</a>{% else %}
+  <form method="post" action="/transactions/{{ t.id }}/settle" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label class="sr" for="on">Data de liquidação</label><input id="on" type="date" name="on" value="{{ today }}"><button type="submit">Marcar como {% if t.kind == "income" %}recebida{% else %}paga{% endif %}</button></form>
+  {% endif %}{% endif %}
+  <form method="post" action="/transactions/{{ t.id }}/delete" data-confirm="Excluir este lançamento? Compras parceladas e pagamentos parciais ligados a ele também serão excluídos."><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button type="submit" class="danger">Excluir</button></form>
+{% endif %}
+</div>
+{% if t.deleted == false && t.status == "planned" && t.invoice_id.is_none() && t.kind != "transfer" %}
+<details><summary>{% if t.kind == "income" %}Receber{% else %}Pagar{% endif %} só uma parte</summary>
+<form method="post" action="/transactions/{{ t.id }}/partial" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="version" value="{{ t.version }}">
+  <label>Valor da parte (R$)<input name="amount" required inputmode="decimal"></label><label>Data<input type="date" name="on" value="{{ today }}"></label><button type="submit">Registrar parte</button></form>
+</details>
+{% endif %}</section>
+{% if t.deleted == false %}
+<details class="panel"><summary>Corrigir</summary>
+<form method="post" action="/transactions/{{ t.id }}" data-once>
+  <input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="version" value="{{ t.version }}">
+  <label>Descrição<input name="description" required maxlength="200" value="{{ t.description }}"></label>
+  <label>Valor (R$)<input name="amount" required inputmode="decimal" value="{{ amount }}" {% if t.invoice_id.is_some() %}readonly{% endif %}></label>
+  {% if t.kind != "transfer" %}<label>Categoria<select name="category">{% for o in categories %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Data de referência<input type="date" name="date" required value="{{ date }}"></label>
+  <label>Vencimento<input type="date" name="due" value="{{ due }}"></label>
+  <label>Situação<select name="status">{% for o in statuses %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Data de liquidação<input type="date" name="settled_on" value="{{ settled }}"></label>
+  {% if t.kind == "expense" %}<label>Pagamento<select name="payment">{% for o in payments %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Carteira<select name="wallet">{% for o in wallets %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Responsável<select name="responsible">{% for o in members %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Observação<textarea name="note" maxlength="1000" rows="2">{{ t.note }}</textarea></label>
+  {% if t.recurrence_id.is_some() %}<label>Aplicar a<select name="scope"><option value="one">Só esta ocorrência</option><option value="future">Esta e as futuras</option></select></label>{% endif %}
+  <button type="submit">Salvar correção</button>
+</form>
+</details>
+{% endif %}
+<section class="panel"><h2>Histórico</h2><ul class="plain-list">{% for h in history %}<li><span>{{ h.at }} · {{ h.who }}</span><strong>{{ h.action }}</strong></li>{% endfor %}</ul></section>
+{% endblock %}

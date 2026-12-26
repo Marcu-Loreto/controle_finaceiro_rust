@@ -1,0 +1,212 @@
+# Produção em VPS. Copie .env.example para .env e preencha antes de: docker compose up -d --build
+name: casa-em-dia
+
+x-app: &app
+  build: .
+  image: casa-em-dia:local
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-app-env: &app-env
+  APP_ENV: production
+  DATABASE_URL: postgres://casa:${POSTGRES_PASSWORD:?defina no .env}@postgres:5432/casa
+  REDIS_URL: redis://redis:6379/0
+  SESSION_SECRET: ${SESSION_SECRET:?defina no .env}
+  APP_BASE_URL: ${APP_BASE_URL:?defina no .env}
+  EVOLUTION_URL: http://evolution:8080
+  EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?defina no .env}
+  EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-casa}
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:?defina no .env}
+
+services:
+  proxy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?domínio, ex. casa.seudominio.com.br}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      app: { condition: service_healthy }
+    networks: [web]
+    logging: *logging
+    mem_limit: 96m
+
+  app:
+    <<: *app
+    environment:
+      <<: *app-env
+      RUN_MIGRATIONS: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [web, data, hooks]
+    mem_limit: 160m
+
+  worker:
+    <<: *app
+    command: ["casa-worker"]
+    environment:
+      <<: *app-env
+      RUN_MIGRATIONS: "false"
+      # FFmpeg + whisper.cpp locais, chamados sem shell (uma transcrição por vez).
+      WHISPER_BIN: /usr/local/bin/whisper-cli
+      WHISPER_MODEL: /models/ggml-base.bin
+      ASR_TIMEOUT_SECS: "120"
+      # Para usar o serviço HTTP (perfil asr-http): ASR_HTTP_URL=http://transcription:8090/inference
+      ASR_HTTP_URL: ${ASR_HTTP_URL:-}
+    volumes: [models:/models:ro]
+    depends_on:
+      app: { condition: service_healthy }
+      transcription-model: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$(find /tmp/casa-worker.alive -mmin -4)\""]
+      interval: 30s
+    networks: [data, hooks, asr]
+    mem_limit: 700m
+
+  transcription-model:
+    image: casa-em-dia:local
+    build: .
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >
+        f=/models/ggml-base.bin;
+        [ -f $$f ] || curl -fL -o $$f https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL_FILE:-ggml-base.bin};
+        echo "${WHISPER_MODEL_SHA256:-60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe}  $$f" | sha256sum -c -
+    volumes: [models:/models]
+    networks: [web]
+
+  # Alternativa opcional: docker compose --profile asr-http up -d
+  transcription:
+    profiles: [asr-http]
+    image: casa-em-dia:local
+    build: .
+    restart: unless-stopped
+    command: ["whisper-server", "--host", "0.0.0.0", "--port", "8090", "-m", "/models/ggml-base.bin", "-l", "pt", "-t", "1", "-bs", "5", "-bo", "5"]
+    volumes: [models:/models:ro]
+    depends_on:
+      transcription-model: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8090/"]
+      interval: 30s
+    networks: [asr]
+    logging: *logging
+    mem_limit: 600m
+
+  postgres:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casa
+      POSTGRES_DB: casa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casa -d casa"]
+      interval: 5s
+      retries: 12
+    networks: [data]
+    logging: *logging
+    mem_limit: 256m
+
+  redis:
+    image: redis:7.4.1-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "volatile-ttl"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+    networks: [data]
+    logging: *logging
+    mem_limit: 64m
+
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: unless-stopped
+    # Manager acessível somente na própria máquina (use túnel SSH).
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      SERVER_URL: http://evolution:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD:?}@evolution-db:5432/evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/1
+      CACHE_LOCAL_ENABLED: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "false"
+      LOG_LEVEL: ERROR,WARN
+      LOG_BAILEYS: error
+    volumes: [evolution-instances:/evolution/instances]
+    depends_on:
+      evolution-db: { condition: service_healthy }
+      evolution-redis: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 30s
+      start_period: 60s
+    networks: [hooks, evolution-data]
+    # Esta versão imprime cada mensagem recebida na saída padrão; não persistimos esse log.
+    logging: { driver: none }
+    mem_limit: 512m
+
+  evolution-db:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_DB: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    volumes: [evolution-db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution"]
+      interval: 5s
+      retries: 12
+    networks: [evolution-data]
+    logging: *logging
+    mem_limit: 192m
+
+  evolution-redis:
+    image: redis:7.4.1-alpine
+    restart: unless-stopped
+    volumes: [evolution-redis-data:/data]
+    networks: [evolution-data]
+    logging: *logging
+    mem_limit: 64m
+
+networks:
+  web: {}
+  # app ↔ worker ↔ Evolution. Não é interna porque a Evolution precisa acessar o WhatsApp.
+  hooks: {}
+  data: { internal: true }
+  asr: { internal: true }
+  evolution-data: { internal: true }
+
+volumes:
+  pg-data: {}
+  caddy-data: {}
+  models: {}
+  evolution-instances: {}
+  evolution-db-data: {}
+  evolution-redis-data: {}

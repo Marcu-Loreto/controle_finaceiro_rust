@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ p.title }} · Casa em Dia</title>
+<meta name="theme-color" content="#047857">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+</head>
+<body data-version="{{ p.version }}">
+<a class="skip" href="#content">Ir para o conteúdo</a>
+<div id="offline" class="banner warn" hidden role="status">Sem conexão. Nada será gravado até a rede voltar.</div>
+<header class="top">
+  <a class="brand" href="/dashboard"><img src="/static/icon-192.png" alt="" width="28" height="28">Casa em Dia</a>
+  <a class="house" href="/households" title="Trocar de casa">{{ p.house }}<small>{{ p.user }}</small></a>
+  <button type="button" class="ghost" data-theme-toggle aria-label="Alternar tema claro ou escuro">Tema</button>
+</header>
+<nav class="nav" aria-label="Principal">
+  <a href="/dashboard" {% if p.nav == "home" %}aria-current="page"{% endif %}><span aria-hidden="true">⌂</span>Início</a>
+  <a href="/transactions" {% if p.nav == "list" %}aria-current="page"{% endif %}><span aria-hidden="true">≡</span>Lançamentos</a>
+  <a href="/transactions/new" class="add" aria-label="Novo lançamento"><span aria-hidden="true">+</span><em>Novo</em></a>
+  <a href="/reports" {% if p.nav == "reports" %}aria-current="page"{% endif %}><span aria-hidden="true">▥</span>Relatórios</a>
+  <a href="/more" {% if p.nav == "more" %}aria-current="page"{% endif %}><span aria-hidden="true">⋯</span>Mais</a>
+  <div class="side-only">
+    <a href="/budget">Orçamento</a><a href="/cards">Cartões</a><a href="/goals">Metas</a><a href="/settings">Configurações</a>
+  </div>
+</nav>
+<div id="updates" class="banner info" hidden role="status">Há atualizações de outra sessão. <button type="button" data-reload>Atualizar agora</button></div>
+<div id="loading" class="loading" hidden role="status">Carregando…</div>
+<main id="content">
+{% if p.flash != "" %}<p class="banner ok" role="status">{{ p.flash }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

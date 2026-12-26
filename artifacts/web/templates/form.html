@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<nav class="tabs" aria-label="Tipo">
+  <a href="/transactions/new?kind=expense" {% if kind == "expense" %}aria-current="page"{% endif %}>Despesa</a>
+  <a href="/transactions/new?kind=income" {% if kind == "income" %}aria-current="page"{% endif %}>Receita</a>
+  <a href="/transactions/new?kind=transfer" {% if kind == "transfer" %}aria-current="page"{% endif %}>Transferência</a>
+</nav>
+<h1>{{ p.title }}</h1>
+{% if error != "" %}<p class="banner warn" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/transactions" class="panel entry" data-once>
+  <input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="idem" value="{{ idem }}">
+  <label class="money">Valor (R$)<input name="amount" inputmode="decimal" required autofocus placeholder="0,00" value="{{ amount }}" data-money></label>
+  {% if kind != "transfer" %}
+  {% if !shortcuts.is_empty() %}<div class="chips" role="group" aria-label="Atalhos de categoria">{% for s in shortcuts %}<button type="button" class="chip" data-category="{{ s.0 }}">{{ s.1 }}</button>{% endfor %}</div>{% endif %}
+  <label>Categoria<select name="category" required><option value="">Escolha</option>{% for o in categories %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>Descrição<input name="description" maxlength="200" placeholder="Opcional: usa o nome da categoria" value="{{ description }}"></label>
+  <div class="two">
+    <label>Data<input type="date" name="date" required value="{{ date }}"></label>
+    {% if kind != "transfer" %}<label>Situação<select name="status"><option value="settled">{% if kind == "income" %}Recebida{% else %}Paga{% endif %}</option><option value="planned" {% if planned %}selected{% endif %}>Prevista</option></select></label>{% endif %}
+  </div>
+  {% if kind != "transfer" %}<label>Vencimento (se previsto)<input type="date" name="due" value="{{ due }}"></label>{% endif %}
+  {% if kind == "expense" %}
+  <label>Pagamento<select name="payment" data-payment>{% for o in payments %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <fieldset data-when="credito"><legend>Cartão de crédito</legend>
+    {% if cards.is_empty() %}<p><a href="/cards">Cadastre um cartão</a> para usar crédito.</p>{% endif %}
+    <label>Cartão<select name="card" data-card><option value="">Escolha</option>{% for o in cards %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+    <label>Parcelas<input type="number" name="installments" min="1" max="48" value="{{ installments }}"></label>
+    <label>Primeira fatura (vencimento)<input type="month" name="first_invoice" value="{{ first_invoice }}" data-first-invoice></label>
+    <small class="muted" data-suggestion aria-live="polite"></small>
+  </fieldset>
+  {% endif %}
+  {% if kind == "transfer" %}
+  <label>De<select name="wallet" required>{% for o in wallets %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Para<select name="to_wallet" required><option value="">Escolha</option>{% for o in to_wallets %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  {% else %}
+  <label>Carteira<select name="wallet"><option value="">Automática (dinheiro)</option>{% for o in wallets %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Responsável financeiro<select name="responsible">{% for o in members %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>Observação<textarea name="note" maxlength="1000" rows="2">{{ note }}</textarea></label>
+  <p class="muted">Registrado por {{ p.user }}.</p>
+  <button type="submit" class="wide">Salvar</button>
+</form>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Metas</h1>
+{% if goals.is_empty() %}<section class="panel empty"><p>Nenhuma meta ainda.</p></section>{% endif %}
+{% for g in goals %}
+<section class="panel"><h2>{{ g.name }}</h2><p>{{ g.text }}</p><div class="bar"><i class="ok" style="width:{{ g.width }}%"></i></div>
+<form method="post" action="/goals/{{ g.id }}/contribute" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Guardar (use - para retirar)<input name="amount" required inputmode="decimal"></label><button type="submit">Atualizar</button></form>
+<form method="post" action="/goals/{{ g.id }}/delete" data-confirm="Excluir esta meta?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button type="submit" class="link">Excluir meta</button></form></section>
+{% endfor %}
+<section class="panel"><h2>Nova meta</h2><form method="post" action="/goals" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+<label>Nome<input name="name" required maxlength="80"></label><label>Valor alvo (R$)<input name="target" required inputmode="decimal"></label><label>Prazo (opcional)<input type="date" name="deadline"></label><button type="submit">Criar meta</button></form></section>
+{% endblock %}

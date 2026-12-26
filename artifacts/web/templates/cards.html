@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Cartões e faturas</h1>
+{% if cards.is_empty() %}<section class="panel empty"><p>Nenhum cartão cadastrado.</p></section>{% endif %}
+{% for c in cards %}
+<section class="panel"><h2>{{ c.name }}</h2><p class="muted">{{ c.days }}</p>
+  {% if c.invoices.is_empty() %}<p class="empty">Sem faturas.</p>{% endif %}
+  {% for i in c.invoices %}
+  <div class="invoice"><div class="bar-head"><span>{{ i.title }}</span><span><strong>{{ i.total }}</strong> <em class="tag {% if i.open %}previsto{% else %}pago{% endif %}">{% if i.open %}em aberto{% else %}paga{% endif %}</em></span></div>
+    <details><summary>Ver parcelas</summary><ul>{% for line in i.items %}<li>{{ line }}</li>{% endfor %}</ul></details>
+    {% if i.open %}<form method="post" action="/invoices/{{ i.id }}/pay" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+      <input type="hidden" name="open" value="{{ i.open_cents }}"><label>Valor (vazio = tudo)<input name="amount" inputmode="decimal"></label><label>Pago em<input type="date" name="on" value="{{ today }}"></label><label>Saiu de<select name="wallet">{% for o in wallets %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label><button type="submit">Pagar fatura</button></form>{% endif %}
+  </div>
+  {% endfor %}
+  <form method="post" action="/cards/{{ c.id }}/archive" data-confirm="Arquivar este cartão?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="link" type="submit">Arquivar cartão</button></form>
+</section>
+{% endfor %}
+<section class="panel"><h2>Novo cartão</h2>
+<form method="post" action="/cards" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+  <label>Apelido (nunca o número)<input name="nickname" required maxlength="30" autocomplete="off"></label>
+  <div class="two"><label>Dia do fechamento<input type="number" name="closing" min="1" max="31" required></label><label>Dia do vencimento<input type="number" name="due" min="1" max="31" required></label></div>
+  <button type="submit">Adicionar cartão</button></form></section>
+{% endblock %}

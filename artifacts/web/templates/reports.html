@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Relatórios</h1>
+<details class="panel" open><summary>Filtros</summary>
+<form method="get" action="/reports" class="filters">
+  <label>Critério<select name="basis">{% for o in f.bases %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  {% include "_filters.html" %}
+  <button type="submit">Gerar relatório</button> <a href="/reports">Limpar</a>
+</form></details>
+<p class="muted">{{ criterion }}</p>
+<section class="cards">{% for s in summary %}<div class="card"><span>{{ s.0 }}</span><strong>{{ s.1 }}</strong></div>{% endfor %}</section>
+<p class="row"><a class="button ghost" href="/reports/export.csv?{{ query }}" download>Exportar CSV</a> <a class="button ghost" href="/reports/export.xlsx?{{ query }}" download>Exportar XLSX</a></p>
+<section class="panel"><h2>Despesas por categoria</h2>{% if categories.is_empty() %}<p class="empty">Sem despesas no filtro.</p>{% endif %}<ul class="plain-list">{% for c in categories %}<li><span>{{ c.0 }}</span><strong>{{ c.1 }}</strong></li>{% endfor %}</ul></section>
+{% if items.is_empty() %}<section class="panel empty"><p>Nenhum lançamento encontrado.</p></section>{% endif %}
+{% include "_items.html" %}
+{% endblock %}

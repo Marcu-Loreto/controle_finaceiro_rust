@@ -1,0 +1,1 @@
+- [Casa em Dia: ambiente](casa-em-dia.md) — whisper.cpp do Nix quebrado, Drizzle push, cookies na prévia

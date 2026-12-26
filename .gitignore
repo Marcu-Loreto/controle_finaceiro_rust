@@ -53,3 +53,7 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Rust
+target/
+artifacts/web/.local-data/

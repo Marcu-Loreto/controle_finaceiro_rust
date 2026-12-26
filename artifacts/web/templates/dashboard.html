@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="month">
+  <a class="button ghost" href="/dashboard?month={{ prev }}" aria-label="Mês anterior">‹</a>
+  <form method="get" action="/dashboard"><label class="sr" for="m">Mês e ano</label><input id="m" type="month" name="month" value="{{ month }}" data-autosubmit><noscript><button>Ver</button></noscript></form>
+  <a class="button ghost" href="/dashboard?month={{ next }}" aria-label="Próximo mês">›</a>
+</div>
+<section class="hero {% if projected_negative %}negative{% endif %}">
+  <h1>Saldo projetado de {{ month_name }}</h1>
+  <p class="big-number">{{ projected }}</p>
+  <p>{% if projected_negative %}Atenção: vai faltar dinheiro.{% else %}É o que deve sobrar após pagar o que vence.{% endif %}</p>
+  {% if overdue != "" %}<p class="pill"><a href="/transactions?status=planned&amp;kind=expense">Atrasadas de meses anteriores: {{ overdue }}</a></p>{% endif %}
+  {% if pending_income != "" %}<p class="pill">Ainda a receber: {{ pending_income }}</p>{% endif %}
+</section>
+<section class="cards" aria-label="Resumo do mês">
+{% for c in cards %}<a class="card" href="{{ c.href }}"><span>{{ c.label }}</span><strong>{{ c.value }}</strong>{% if c.note != "" %}<small>{{ c.note }}</small>{% endif %}</a>{% endfor %}
+</section>
+<section class="panel">
+{% for b in bars %}
+  <div class="bar-row">
+    <div class="bar-head"><span>{{ b.label }}</span><span><strong>{{ b.text }}</strong>{% if b.band != "" %} <em class="tag {{ b.class }}">{{ b.band }}</em>{% endif %}</span></div>
+    <div class="bar" role="img" aria-label="{{ b.label }}: {{ b.text }} {{ b.band }}"><i class="{{ b.class }}" style="width:{{ b.width }}%"></i></div>
+  </div>
+{% endfor %}
+  <p class="muted">Receitas: {{ comparison }}</p>
+</section>
+{% if empty %}<section class="panel empty"><p>Nada registrado neste mês.</p><a class="button" href="/transactions/new">Registrar o primeiro lançamento</a></section>{% endif %}
+<div class="columns">
+<section class="panel">
+  <h2>Despesas pagas por categoria</h2>
+  {% if categories.is_empty() %}<p class="empty">Sem despesas pagas.</p>{% endif %}
+  {% for c in categories %}<a class="cat" href="{{ c.href }}"><span>{{ c.name }}</span><strong>{{ c.value }}</strong><i style="width:{{ c.width }}%"></i></a>{% endfor %}
+</section>
+<section class="panel">
+  <h2>Últimos 12 meses</h2>
+  <div class="chart">
+  {% for e in evolution %}<div class="col" title="{{ e.title }}" role="img" aria-label="{{ e.title }}"><span><i class="in" style="height:{{ e.income }}%"></i><i class="out" style="height:{{ e.expense }}%"></i></span><small>{{ e.label }}</small></div>{% endfor %}
+  </div>
+  <p class="legend"><span class="key in"></span>Receitas <span class="key out"></span>Despesas (listrado)</p>
+</section>
+</div>
+{% if !benefits.is_empty() %}<section class="panel"><h2>Benefícios (fora do caixa)</h2><ul class="plain-list">{% for b in benefits %}<li><span>{{ b.0 }}</span><strong>{{ b.1 }}</strong></li>{% endfor %}</ul></section>{% endif %}
+<section class="panel">
+  <h2>Lançamentos recentes</h2>
+  {% if recent.is_empty() %}<p class="empty">Nenhum lançamento.</p>{% endif %}
+  {% set items = recent %}
+  {% include "_items.html" %}
+</section>
+{% endblock %}

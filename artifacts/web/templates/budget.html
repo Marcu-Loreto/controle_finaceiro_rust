@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Orçamento de {{ month_name }}</h1>
+<form method="get" action="/budget" class="month"><label class="sr" for="m">Mês</label><input id="m" type="month" name="month" value="{{ month }}" data-autosubmit></form>
+<section class="panel"><h2>Limites por categoria</h2>
+{% if budgets.is_empty() %}<p class="empty">Nenhum limite definido.</p>{% endif %}
+{% for b in budgets %}<div class="bar-row"><div class="bar-head"><span>{{ b.name }}</span><span><strong>{{ b.spent }}</strong> de {{ b.limit }}{% if b.over %} <em class="tag deficit">ultrapassado</em>{% endif %}</span></div><div class="bar"><i class="{% if b.over %}deficit{% else %}ok{% endif %}" style="width:{{ b.width }}%"></i></div></div>{% endfor %}
+<form method="post" action="/budget" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+  <label>Categoria<select name="category">{% for o in categories %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Limite mensal (vazio remove)<input name="limit" inputmode="decimal" placeholder="0,00"></label><button type="submit">Salvar limite</button></form>
+</section>
+<section class="panel"><h2>Recorrências mensais</h2>
+{% if recurrences.is_empty() %}<p class="empty">Nenhuma recorrência.</p>{% endif %}
+<ul class="plain-list">{% for r in recurrences %}<li><span>{{ r.text }}</span>{% if r.active %}<form method="post" action="/recurrences/{{ r.id }}/end" data-confirm="Encerrar esta recorrência e remover as previsões futuras?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="link" type="submit">Encerrar</button></form>{% endif %}</li>{% endfor %}</ul>
+<details><summary>Nova recorrência</summary>
+<form method="post" action="/recurrences" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+  <label>Categoria<select name="category">{% for o in rec_categories %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Descrição<input name="description" maxlength="200"></label>
+  <label>Valor (R$)<input name="amount" required inputmode="decimal"></label>
+  <div class="two"><label>Dia do mês<input type="number" name="day" min="1" max="31" required></label><label>Início<input type="month" name="start" required value="{{ this_month }}"></label></div>
+  <label>Término (opcional)<input type="month" name="end"></label>
+  <label>Pagamento (despesas)<select name="payment" data-payment>{% for o in payments %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Cartão (se crédito)<select name="card"><option value="">—</option>{% for o in cards %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Carteira<select name="wallet"><option value="">Automática</option>{% for o in wallets %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
+  <label>Responsável<select name="responsible">{% for o in members %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
+  <button type="submit">Criar recorrência</button></form>
+</details></section>
+{% endblock %}

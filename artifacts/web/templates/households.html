@@ -1,0 +1,23 @@
+{% extends "plain.html" %}
+{% block content %}
+<section class="panel">
+<h1>Olá, {{ user }}</h1>
+{% if !houses.is_empty() %}
+<h2>Escolha a casa</h2>
+{% for h in houses %}
+<form method="post" action="/households/select" class="inline">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="household" value="{{ h.0 }}">
+  <button type="submit" class="ghost wide">{{ h.1 }}{% if h.2 == "admin" %} · administrador{% endif %}</button>
+</form>
+{% endfor %}
+{% else %}<p class="empty">Você ainda não participa de nenhuma casa.</p>{% endif %}
+<h2>Criar uma casa</h2>
+<form method="post" action="/households">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label>Nome da casa<input name="name" required maxlength="60" placeholder="Ex.: Casa dos Silva"></label>
+  <button type="submit">Criar casa</button>
+</form>
+<p><a href="/join">Tenho um convite</a></p>
+<form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="link" type="submit">Sair</button></form>
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Configurações</h1>
+{% if invite_link != "" %}<section class="banner ok" role="status"><strong>Convite criado.</strong> Envie este link só para a pessoa convidada (uso único, 48 h). Ele não será mostrado de novo:<br><code class="wrap" data-testid="invite-link">{{ invite_link }}</code></section>{% endif %}
+{% if phone_code != "" %}<section class="banner ok" role="status">Do telefone informado, envie pelo WhatsApp para o número da casa (instância “{{ instance }}”) em até 10 minutos:<br><code data-testid="phone-code">VINCULAR {{ phone_code }}</code></section>{% endif %}
+<section class="panel"><h2>Membros</h2>
+<ul class="plain-list">{% for m in members %}<li><span>{{ m.name }}<small> {{ m.email }} · {% if m.admin %}administrador{% else %}membro{% endif %}</small></span>
+{% if p.admin %}<form method="post" action="/settings/member" class="row" data-confirm="Confirmar mudança deste membro?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="user" value="{{ m.id }}"><select name="role" aria-label="Papel de {{ m.name }}"><option value="member">Membro</option><option value="admin" {% if m.admin %}selected{% endif %}>Administrador</option><option value="remove">Remover da casa</option></select><button type="submit" class="ghost">Aplicar</button></form>{% endif %}</li>{% endfor %}</ul>
+{% if p.admin %}<form method="post" action="/settings/invite" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Convidar como<select name="role"><option value="member">Membro</option><option value="admin">Administrador</option></select></label><button type="submit">Criar convite</button></form>
+<form method="post" action="/settings/revoke-invites"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="link" type="submit">Cancelar convites pendentes</button></form>{% endif %}
+</section>
+<section class="panel"><h2>WhatsApp</h2>
+<ul class="plain-list">{% for n in phones %}<li><span>{{ n.1 }} · +{{ n.2 }}</span>{% if p.admin %}<form method="post" action="/settings/revoke-phone" data-confirm="Revogar este número?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ n.0 }}"><button class="link" type="submit">Revogar</button></form>{% endif %}</li>{% endfor %}</ul>
+{% if phones.is_empty() %}<p class="empty">Nenhum número vinculado.</p>{% endif %}
+{% if p.admin %}<form method="post" action="/settings/phone" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Membro<select name="user">{% for o in member_options %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label><label>Telefone com DDD<input name="phone" inputmode="tel" required></label><button type="submit">Vincular número</button></form>{% endif %}
+{% if simulator %}<p><a href="/dev/simulator">Abrir simulador de conversa (somente desenvolvimento)</a></p>{% endif %}
+</section>
+<section class="panel"><h2>Meus avisos</h2>
+<form method="post" action="/settings/preferences"><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+  <label class="check"><input type="checkbox" name="limit" {% if prefs[0] %}checked{% endif %}>Limite de categoria</label>
+  <label class="check"><input type="checkbox" name="due" {% if prefs[1] %}checked{% endif %}>Vencimentos próximos</label>
+  <label class="check"><input type="checkbox" name="overdue" {% if prefs[2] %}checked{% endif %}>Atrasos</label>
+  <label class="check"><input type="checkbox" name="deficit" {% if prefs[3] %}checked{% endif %}>Déficit projetado</label>
+  <label class="check"><input type="checkbox" name="weekly" {% if prefs[4] %}checked{% endif %}>Resumo semanal</label>
+  <label class="check"><input type="checkbox" name="monthly" {% if prefs[5] %}checked{% endif %}>Resumo mensal</label>
+  <div class="two"><label>Silêncio a partir de (hora)<input type="number" name="quiet_start" min="0" max="23" value="{{ quiet.0 }}"></label><label>até<input type="number" name="quiet_end" min="0" max="23" value="{{ quiet.1 }}"></label></div>
+  <button type="submit">Salvar avisos</button></form>
+{% if !notifications.is_empty() %}<h3>Avisos recentes</h3><ul class="plain-list">{% for n in notifications %}<li><span>{{ n.1 }}</span><small>{{ n.0 }}</small></li>{% endfor %}</ul>{% endif %}
+</section>
+<section class="panel"><h2>Categorias</h2>
+<details><summary>Gerenciar categorias</summary><ul class="plain-list">{% for c in categories %}<li>
+  <form method="post" action="/settings/rename-category" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ c.id }}"><input name="name" value="{{ c.name }}" aria-label="Nome da categoria de {{ c.kind }}" maxlength="40"><small>{{ c.kind }}</small><button class="ghost" type="submit">Renomear</button></form>
+  <form method="post" action="/settings/archive-category"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ c.id }}"><button class="link" type="submit">{% if c.archived %}Reativar{% else %}Arquivar{% endif %}</button></form></li>{% endfor %}</ul></details>
+<form method="post" action="/settings/category" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Nova categoria<input name="name" required maxlength="40"></label><label>Tipo<select name="kind"><option value="expense">Despesa</option><option value="income">Receita</option></select></label><button type="submit">Adicionar</button></form>
+</section>
+<section class="panel"><h2>Sinônimos da conversa</h2>
+<ul class="plain-list">{% for s in synonyms %}<li><span>“{{ s.1 }}” → {{ s.2 }}</span><form method="post" action="/settings/delete-synonym"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ s.0 }}"><button class="link" type="submit">Remover</button></form></li>{% endfor %}</ul>
+<form method="post" action="/settings/synonym" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Palavra<input name="term" required maxlength="40"></label><label>Categoria<select name="category">{% for o in category_options %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label><button type="submit">Ensinar</button></form>
+</section>
+{% if p.admin %}
+<section class="panel"><h2>Carteiras e saldo inicial</h2>
+{% for w in wallets %}<form method="post" action="/settings/wallet" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ w.id }}"><label>{{ w.name }} ({{ w.kind }})<input name="opening" inputmode="decimal" value="{{ w.opening }}"></label><button class="ghost" type="submit">Salvar saldo inicial</button></form>{% endfor %}
+<form method="post" action="/settings/new-wallet" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Nova carteira de dinheiro<input name="name" required maxlength="40"></label><button type="submit">Criar</button></form>
+</section>
+<section class="panel"><h2>Faixas de comprometimento (%)</h2>
+<form method="post" action="/settings/bands" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}">
+<label>Confortável até<input type="number" name="comfort" value="{{ bands.0 }}"></label><label>Atenção até<input type="number" name="attention" value="{{ bands.1 }}"></label><label>Alerta até<input type="number" name="alert" value="{{ bands.2 }}"></label><label>Crítico até<input type="number" name="critical" value="{{ bands.3 }}"></label><button type="submit">Salvar faixas</button></form></section>
+<section class="panel"><h2>Casa</h2><form method="post" action="/settings/house" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Nome<input name="name" value="{{ p.house }}" maxlength="40"></label><button type="submit">Renomear</button></form></section>
+{% endif %}
+{% endblock %}

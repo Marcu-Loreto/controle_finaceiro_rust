@@ -1,0 +1,10 @@
+<ul class="items">
+{% for i in items %}
+<li class="{{ i.kind }}">
+  <a href="/transactions/{{ i.id }}">
+    <span class="what"><strong>{{ i.description }}</strong><small>{{ i.date }} · {{ i.meta }}</small></span>
+    <span class="value"><strong>{{ i.amount }}</strong><small class="tag {{ i.status }}">{{ i.status }}{% if i.deleted %} · excluído{% endif %}</small></span>
+  </a>
+</li>
+{% endfor %}
+</ul>

@@ -1,0 +1,55 @@
+[package]
+name = "casa-em-dia"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+default-run = "casa-web"
+
+[[bin]]
+name = "casa-web"
+path = "src/main.rs"
+
+[[bin]]
+name = "casa-worker"
+path = "src/bin/worker.rs"
+
+[dependencies]
+anyhow = "1"
+argon2 = "0.5"
+askama = "0.14"
+axum = "0.8"
+axum-extra = { version = "0.10", features = ["cookie"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+csv = "1"
+hex = "0.4"
+hmac = "0.12"
+rand = "0.8"
+redis = { version = "0.32", features = ["tokio-comp", "connection-manager"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+rust_xlsxwriter = "0.89"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono", "uuid", "migrate", "macros", "json"] }
+tempfile = "3"
+time = "0.3"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "limit", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["cookies", "json"] }
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+codegen-units = 4
+lto = "thin"
+strip = true

@@ -1,0 +1,18 @@
+{% extends "plain.html" %}
+{% block content %}
+<section class="panel">
+<h1>{% if register %}Criar conta{% else %}Entrar{% endif %}</h1>
+<p class="muted">Quanto entrou, quanto saiu e quanto vai sobrar na sua casa.</p>
+{% if error != "" %}<p class="banner warn" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{% if register %}/register{% else %}/login{% endif %}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  {% if register %}<label>Seu nome<input name="name" required maxlength="80" autocomplete="name" value="{{ name }}"></label>{% endif %}
+  <label>E-mail<input type="email" name="email" required autocomplete="username" value="{{ email }}"></label>
+  <label>Senha<input type="password" name="password" required {% if register %}minlength="10" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}></label>
+  {% if register %}<small class="muted">Mínimo de 10 caracteres.</small>{% endif %}
+  <button type="submit">{% if register %}Criar conta{% else %}Entrar{% endif %}</button>
+</form>
+<p>{% if register %}Já tem conta? <a href="/login?next={{ next_q }}">Entrar</a>{% else %}Primeira vez? <a href="/register?next={{ next_q }}">Criar conta</a>{% endif %}</p>
+</section>
+{% endblock %}

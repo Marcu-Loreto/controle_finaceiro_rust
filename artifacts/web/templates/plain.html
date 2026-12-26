@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa em Dia</title>
+<meta name="theme-color" content="#047857">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+</head>
+<body class="plain">
+<div id="offline" class="banner warn" hidden role="status">Sem conexão. Nada será gravado até a rede voltar.</div>
+<main id="content" class="narrow">
+<p class="brand big"><img src="/static/icon-192.png" alt="" width="44" height="44">Casa em Dia</p>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

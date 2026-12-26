@@ -1,0 +1,13 @@
+{
+  "name": "@workspace/web",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "bash run.sh",
+    "test": "bash scripts/test.sh",
+    "test:e2e": "bash scripts/e2e.sh"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

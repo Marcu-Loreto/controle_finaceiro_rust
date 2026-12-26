@@ -1,0 +1,8 @@
+target
+.local-data
+node_modules
+e2e
+tests
+.env
+.env.*
+!.env.example

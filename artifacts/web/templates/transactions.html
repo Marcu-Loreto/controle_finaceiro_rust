@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{% if trash %}Lixeira{% else %}{{ p.title }}{% endif %}</h1>
+<details class="panel"><summary>Filtros</summary>
+  <form method="get" action="{{ base_path }}" class="filters">
+    {% include "_filters.html" %}
+    <button type="submit">Aplicar filtros</button> <a href="{{ base_path }}">Limpar</a>
+  </form>
+</details>
+<p class="totals"><span>Receitas: <strong>{{ total_income }}</strong></span> <span>Despesas: <strong>{{ total_expense }}</strong></span></p>
+{% if items.is_empty() %}<section class="panel empty"><p>Nenhum lançamento encontrado.</p><a class="button" href="/transactions/new">Novo lançamento</a></section>{% endif %}
+{% include "_items.html" %}
+{% if trash == false %}<p><a href="/transactions?deleted=1">Ver lixeira</a></p>{% endif %}
+{% endblock %}

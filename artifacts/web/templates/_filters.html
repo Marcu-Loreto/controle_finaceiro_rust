@@ -1,0 +1,10 @@
+<label>Mês e ano<input type="month" name="month" value="{{ f.month }}"></label>
+<label>De<input type="date" name="from" value="{{ f.from }}"></label>
+<label>Até<input type="date" name="to" value="{{ f.to }}"></label>
+<label>Tipo<select name="kind"><option value="">Todos</option>{% for o in f.kinds %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Categoria<select name="category"><option value="">Todas</option>{% for o in f.categories %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Responsável<select name="member"><option value="">Todos</option>{% for o in f.members %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Pagamento<select name="payment"><option value="">Todos</option>{% for o in f.payments %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Canal<select name="channel"><option value="">Todos</option>{% for o in f.channels %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Situação<select name="status"><option value="">Todas</option>{% for o in f.statuses %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>
+<label>Origem<select name="wallet"><option value="">Todas</option>{% for o in f.wallets %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>

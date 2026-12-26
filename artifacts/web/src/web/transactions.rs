@@ -1,0 +1,677 @@
+use super::*;
+use crate::{
+    dates,
+    ledger::{self, Filter, NewTx, Tx},
+    money,
+};
+use axum::extract::{Path, Query};
+use chrono::NaiveDate;
+
+pub struct Item {
+    pub id: Uuid,
+    pub date: String,
+    pub description: String,
+    pub meta: String,
+    pub amount: String,
+    pub kind: String,
+    pub status: &'static str,
+    pub deleted: bool,
+}
+
+pub fn status_label(t: &Tx) -> &'static str {
+    match (t.status.as_str(), t.kind.as_str()) {
+        ("cancelled", _) => "cancelado",
+        ("settled", "income") => "recebido",
+        ("settled", "transfer") => "transferido",
+        ("settled", _) => "pago",
+        _ if t.due_date.is_some_and(|d| d < dates::today()) => "atrasado",
+        _ => "previsto",
+    }
+}
+
+impl From<Tx> for Item {
+    fn from(t: Tx) -> Self {
+        let mut meta = vec![t.category.clone().unwrap_or_else(|| "transferência".into())];
+        if let Some(p) = &t.payment_method {
+            meta.push(ledger::payment_label(p).into());
+        }
+        if let (Some(n), Some(c)) = (t.installment_no, t.installment_count) {
+            meta.push(format!("parcela {n}/{c}"));
+        }
+        if t.wallet_kind != "cash" {
+            meta.push(t.wallet.clone());
+        }
+        meta.push(format!(
+            "resp. {}",
+            t.responsible.as_deref().unwrap_or("Família")
+        ));
+        meta.push(format!("por {}", t.author));
+        meta.push(
+            match t.channel.as_str() {
+                "whatsapp" => "via WhatsApp",
+                "web" => "via web",
+                _ => "automático",
+            }
+            .into(),
+        );
+        if t.split_of.is_some() {
+            meta.push("pagamento parcial".into());
+        } else if t.has_parts {
+            meta.push("saldo restante".into());
+        }
+        Item {
+            id: t.id,
+            date: dates::br(t.settled_on.or(t.due_date).unwrap_or(t.ref_date)),
+            status: status_label(&t),
+            description: t.description,
+            meta: meta.join(" · "),
+            amount: money::brl(if t.kind == "expense" {
+                -t.amount_cents
+            } else {
+                t.amount_cents
+            }),
+            kind: t.kind,
+            deleted: t.deleted,
+        }
+    }
+}
+
+pub struct Opt {
+    pub value: String,
+    pub label: String,
+    pub selected: bool,
+}
+pub fn options(list: impl IntoIterator<Item = (String, String)>, selected: &str) -> Vec<Opt> {
+    list.into_iter()
+        .map(|(value, label)| Opt {
+            selected: value == selected,
+            value,
+            label,
+        })
+        .collect()
+}
+
+/// Listas usadas pelos formulários e filtros.
+pub struct Lookups {
+    pub categories: Vec<(Uuid, String, String, bool)>,
+    pub members: Vec<(Uuid, String)>,
+    pub wallets: Vec<(Uuid, String, String)>,
+    pub cards: Vec<(Uuid, String)>,
+}
+
+pub async fn lookups(st: &AppState, hid: Uuid) -> Result<Lookups> {
+    let categories = sqlx::query_as("SELECT id,name,kind,archived FROM categories WHERE household_id=$1 ORDER BY (name IN ('outros','outras')), name").bind(hid).fetch_all(&st.db).await?;
+    let members = sqlx::query_as("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.household_id=$1 AND m.active ORDER BY u.name").bind(hid).fetch_all(&st.db).await?;
+    let wallets = sqlx::query_as("SELECT id,name,kind FROM wallets WHERE household_id=$1 ORDER BY kind, (name='Conta') DESC, name").bind(hid).fetch_all(&st.db).await?;
+    let cards = sqlx::query_as(
+        "SELECT id,nickname FROM cards WHERE household_id=$1 AND NOT archived ORDER BY nickname",
+    )
+    .bind(hid)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Lookups {
+        categories,
+        members,
+        wallets,
+        cards,
+    })
+}
+
+/// Converte parâmetros da URL em filtro; usado por extrato, relatórios e exportações.
+pub fn filter_from(q: &HashMap<String, String>) -> Filter {
+    let opt = |k: &str| Some(field(q, k).to_string()).filter(|s| !s.is_empty());
+    let month = dates::parse_month(field(q, "month"));
+    let (mut from, mut to) = (
+        dates::parse_date(field(q, "from")),
+        dates::parse_date(field(q, "to")),
+    );
+    if from.is_none() && to.is_none() {
+        from = month;
+        to = month.map(dates::month_end);
+    }
+    let member = match field(q, "member") {
+        "familia" => Some(None),
+        v => Uuid::parse_str(v).ok().map(Some),
+    };
+    Filter {
+        from,
+        to,
+        consumption: field(q, "basis") == "consumption",
+        kind: opt("kind"),
+        category: uuid_field(q, "category"),
+        member,
+        payment: opt("payment"),
+        channel: opt("channel"),
+        status: opt("status"),
+        wallet_class: opt("wallet").filter(|w| w == "cash" || w == "benefit"),
+        card: uuid_field(q, "card"),
+        deleted: field(q, "deleted") == "1",
+        limit: 0,
+    }
+}
+
+pub struct FilterForm {
+    pub month: String,
+    pub from: String,
+    pub to: String,
+    pub categories: Vec<Opt>,
+    pub members: Vec<Opt>,
+    pub payments: Vec<Opt>,
+    pub channels: Vec<Opt>,
+    pub statuses: Vec<Opt>,
+    pub kinds: Vec<Opt>,
+    pub bases: Vec<Opt>,
+    pub wallets: Vec<Opt>,
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+pub fn filter_form(l: &Lookups, q: &HashMap<String, String>) -> FilterForm {
+    let mut members = vec![("familia".to_string(), "Família".to_string())];
+    members.extend(l.members.iter().map(|m| (m.0.to_string(), m.1.clone())));
+    FilterForm {
+        month: field(q, "month").into(),
+        from: field(q, "from").into(),
+        to: field(q, "to").into(),
+        categories: options(
+            l.categories.iter().map(|c| {
+                (
+                    c.0.to_string(),
+                    format!("{}{}", c.1, if c.3 { " (arquivada)" } else { "" }),
+                )
+            }),
+            field(q, "category"),
+        ),
+        members: options(members, field(q, "member")),
+        payments: options(pairs(&ledger::PAYMENTS), field(q, "payment")),
+        channels: options(
+            pairs(&[
+                ("web", "Web"),
+                ("whatsapp", "WhatsApp"),
+                ("system", "Recorrência"),
+            ]),
+            field(q, "channel"),
+        ),
+        statuses: options(
+            pairs(&[
+                ("settled", "Realizado"),
+                ("planned", "Previsto"),
+                ("cancelled", "Cancelado"),
+            ]),
+            field(q, "status"),
+        ),
+        kinds: options(
+            pairs(&[
+                ("expense", "Despesas"),
+                ("income", "Receitas"),
+                ("transfer", "Transferências"),
+            ]),
+            field(q, "kind"),
+        ),
+        bases: options(
+            pairs(&[
+                ("cash", "Caixa (liquidação/vencimento)"),
+                ("consumption", "Consumo (data da compra)"),
+            ]),
+            field(q, "basis"),
+        ),
+        wallets: options(
+            pairs(&[("cash", "Dinheiro"), ("benefit", "VR/VA")]),
+            field(q, "wallet"),
+        ),
+    }
+}
+
+#[derive(Template)]
+#[template(path = "transactions.html")]
+struct ListTemplate {
+    p: Page,
+    f: FilterForm,
+    items: Vec<Item>,
+    total_income: String,
+    total_expense: String,
+    base_path: &'static str,
+    trash: bool,
+}
+
+async fn list(
+    st: AppState,
+    house: House,
+    csrf: Csrf,
+    mut q: HashMap<String, String>,
+    path: &'static str,
+    title: &'static str,
+    kind: Option<&str>,
+) -> Result<Response> {
+    if let Some(k) = kind {
+        q.insert("kind".into(), k.into());
+    }
+    if !q.contains_key("month")
+        && !q.contains_key("from")
+        && !q.contains_key("status")
+        && field(&q, "deleted") != "1"
+    {
+        q.insert("month".into(), dates::month_key(dates::today()));
+    }
+    let l = lookups(&st, house.actor.household).await?;
+    let filter = filter_from(&q);
+    let rows = ledger::list(&mut *st.db.acquire().await?, house.actor.household, &filter).await?;
+    let sum = |k: &str| {
+        money::brl(
+            rows.iter()
+                .filter(|r| r.kind == k && r.status != "cancelled")
+                .map(|r| r.amount_cents)
+                .sum(),
+        )
+    };
+    render(ListTemplate {
+        total_income: sum("income"),
+        total_expense: sum("expense"),
+        f: filter_form(&l, &q),
+        p: Page::new(&house, &csrf, title, "list", field(&q, "ok")),
+        items: rows.into_iter().map(Item::from).collect(),
+        base_path: path,
+        trash: filter.deleted,
+    })
+}
+
+pub async fn list_all(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Query(q): QueryMap,
+) -> Result<Response> {
+    list(st, house, csrf, q, "/transactions", "Lançamentos", None).await
+}
+pub async fn list_expenses(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Query(q): QueryMap,
+) -> Result<Response> {
+    list(st, house, csrf, q, "/expenses", "Despesas", Some("expense")).await
+}
+pub async fn list_income(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Query(q): QueryMap,
+) -> Result<Response> {
+    list(st, house, csrf, q, "/income", "Receitas", Some("income")).await
+}
+
+#[derive(Template)]
+#[template(path = "form.html")]
+struct FormTemplate {
+    p: Page,
+    kind: String,
+    error: String,
+    idem: String,
+    amount: String,
+    description: String,
+    date: String,
+    due: String,
+    note: String,
+    planned: bool,
+    installments: String,
+    first_invoice: String,
+    categories: Vec<Opt>,
+    shortcuts: Vec<(Uuid, String)>,
+    members: Vec<Opt>,
+    payments: Vec<Opt>,
+    wallets: Vec<Opt>,
+    cards: Vec<Opt>,
+    to_wallets: Vec<Opt>,
+}
+
+async fn form(
+    st: &AppState,
+    house: &House,
+    csrf: &Csrf,
+    v: &HashMap<String, String>,
+    error: String,
+) -> Result<Response> {
+    let l = lookups(st, house.actor.household).await?;
+    let kind = match field(v, "kind") {
+        "income" => "income",
+        "transfer" => "transfer",
+        _ => "expense",
+    };
+    let cats: Vec<_> = l
+        .categories
+        .iter()
+        .filter(|c| c.2 == kind && !c.3)
+        .collect();
+    let mut members = vec![("familia".to_string(), "Família".to_string())];
+    members.extend(l.members.iter().map(|m| (m.0.to_string(), m.1.clone())));
+    let me = house.actor.user.to_string();
+    let responsible = if v.contains_key("responsible") {
+        field(v, "responsible")
+    } else {
+        &me
+    };
+    let payment = if v.contains_key("payment") {
+        field(v, "payment")
+    } else {
+        "pix"
+    };
+    let wallets = || l.wallets.iter().map(|w| (w.0.to_string(), w.1.clone()));
+    let today = dates::iso(dates::today());
+    let or = |k: &str, d: &str| {
+        Some(field(v, k))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(d)
+            .to_string()
+    };
+    let status = if error.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::UNPROCESSABLE_ENTITY
+    };
+    let page = render(FormTemplate {
+        p: Page::new(
+            house,
+            csrf,
+            match kind {
+                "income" => "Nova receita",
+                "transfer" => "Transferência",
+                _ => "Nova despesa",
+            },
+            "new",
+            "",
+        ),
+        kind: kind.into(),
+        error,
+        idem: or("idem", &Uuid::new_v4().to_string()),
+        amount: field(v, "amount").into(),
+        description: field(v, "description").into(),
+        date: or("date", &today),
+        due: field(v, "due").into(),
+        note: field(v, "note").into(),
+        planned: field(v, "status") == "planned",
+        installments: or("installments", "1"),
+        first_invoice: field(v, "first_invoice").into(),
+        categories: options(
+            cats.iter().map(|c| (c.0.to_string(), c.1.clone())),
+            field(v, "category"),
+        ),
+        shortcuts: cats
+            .iter()
+            .filter(|c| {
+                [
+                    "supermercado",
+                    "gasolina",
+                    "lanche",
+                    "refeição",
+                    "luz",
+                    "salário",
+                    "serviços",
+                ]
+                .contains(&c.1.as_str())
+            })
+            .map(|c| (c.0, c.1.clone()))
+            .collect(),
+        members: options(members, responsible),
+        payments: options(pairs(&ledger::PAYMENTS), payment),
+        wallets: options(wallets(), field(v, "wallet")),
+        cards: options(
+            l.cards.iter().map(|c| (c.0.to_string(), c.1.clone())),
+            field(v, "card"),
+        ),
+        to_wallets: options(wallets(), field(v, "to_wallet")),
+    })?;
+    Ok((status, page).into_response())
+}
+
+pub async fn new_page(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Query(mut q): QueryMap,
+) -> Result<Response> {
+    q.remove("idem");
+    form(&st, &house, &csrf, &q, String::new()).await
+}
+
+pub fn responsible_from(v: &HashMap<String, String>) -> Option<Uuid> {
+    uuid_field(v, "responsible")
+}
+
+fn date_field(v: &HashMap<String, String>, k: &str) -> Result<Option<NaiveDate>> {
+    match field(v, k) {
+        "" => Ok(None),
+        s => dates::parse_date(s)
+            .map(Some)
+            .ok_or_else(|| AppError::invalid("Data inválida.")),
+    }
+}
+
+pub fn new_tx_from(v: &HashMap<String, String>) -> Result<NewTx> {
+    let kind = field(v, "kind").to_string();
+    let date = date_field(v, "date")?.unwrap_or_else(dates::today);
+    let planned = field(v, "status") == "planned";
+    let due = date_field(v, "due")?.or(planned.then_some(date));
+    let opt = |k: &str| Some(field(v, k).to_string()).filter(|s| !s.is_empty());
+    let payment = if kind == "expense" {
+        opt("payment")
+    } else {
+        None
+    };
+    Ok(NewTx {
+        amount: money::parse(field(v, "amount"))
+            .ok_or_else(|| AppError::invalid("Informe o valor como 250 ou 1.250,90."))?,
+        description: field(v, "description").into(),
+        category: uuid_field(v, "category"),
+        responsible: responsible_from(v),
+        date,
+        due,
+        settled_on: (!planned).then_some(date),
+        // Voucher usa a carteira de benefício; demais formas usam dinheiro.
+        wallet: uuid_field(v, "wallet"),
+        to_wallet: (kind == "transfer")
+            .then(|| uuid_field(v, "to_wallet"))
+            .flatten(),
+        card: uuid_field(v, "card"),
+        installments: field(v, "installments").parse().unwrap_or(1),
+        first_invoice: dates::parse_month(field(v, "first_invoice")),
+        note: field(v, "note").into(),
+        channel: "web".into(),
+        origin_key: uuid_field(v, "idem").map(|u| format!("web:{u}")),
+        payment,
+        kind,
+    })
+}
+
+pub async fn create(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    axum::Form(v): FormMap,
+) -> Result<Response> {
+    let result: Result<()> = async {
+        let new = new_tx_from(&v)?;
+        let mut tx = st.db.begin().await?;
+        ledger::create(&mut tx, house.actor, new).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    match result {
+        Ok(()) => Ok(Redirect::to("/transactions?ok=salvo").into_response()),
+        Err(AppError::Invalid(m)) => form(&st, &house, &csrf, &v, m).await,
+        Err(e) => Err(e),
+    }
+}
+
+pub struct History {
+    pub at: String,
+    pub who: String,
+    pub action: String,
+}
+
+#[derive(Template)]
+#[template(path = "transaction.html")]
+struct ShowTemplate {
+    p: Page,
+    t: Tx,
+    item: Item,
+    amount: String,
+    date: String,
+    due: String,
+    settled: String,
+    today: String,
+    categories: Vec<Opt>,
+    members: Vec<Opt>,
+    payments: Vec<Opt>,
+    wallets: Vec<Opt>,
+    statuses: Vec<Opt>,
+    history: Vec<History>,
+}
+
+pub async fn show(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Path(id): Path<Uuid>,
+    Query(q): QueryMap,
+) -> Result<Response> {
+    let hid = house.actor.household;
+    let t = ledger::get(&mut *st.db.acquire().await?, hid, id).await?;
+    let l = lookups(&st, hid).await?;
+    let mut members = vec![("familia".to_string(), "Família".to_string())];
+    members.extend(l.members.iter().map(|m| (m.0.to_string(), m.1.clone())));
+    let rows: Vec<(chrono::DateTime<chrono::Utc>, String, String)> = sqlx::query_as(
+        "SELECT a.at, u.name, a.action FROM audit_log a JOIN users u ON u.id=a.user_id WHERE a.household_id=$1 AND a.entity_id=$2 ORDER BY a.at DESC LIMIT 30",
+    )
+    .bind(hid)
+    .bind(id)
+    .fetch_all(&st.db)
+    .await?;
+    let history = rows
+        .into_iter()
+        .map(|(at, who, action)| History {
+            at: at
+                .with_timezone(&chrono_tz::America::Sao_Paulo)
+                .format("%d/%m/%Y %H:%M")
+                .to_string(),
+            who,
+            action,
+        })
+        .collect();
+    render(ShowTemplate {
+        p: Page::new(&house, &csrf, "Lançamento", "list", field(&q, "ok")),
+        amount: money::input(t.amount_cents),
+        date: dates::iso(t.ref_date),
+        due: t.due_date.map(dates::iso).unwrap_or_default(),
+        settled: t.settled_on.map(dates::iso).unwrap_or_default(),
+        today: dates::iso(dates::today()),
+        categories: options(
+            l.categories
+                .iter()
+                .filter(|c| c.2 == t.kind && (!c.3 || Some(c.0) == t.category_id))
+                .map(|c| (c.0.to_string(), c.1.clone())),
+            &t.category_id.map(|c| c.to_string()).unwrap_or_default(),
+        ),
+        members: options(
+            members,
+            &t.responsible_id
+                .map_or("familia".to_string(), |c| c.to_string()),
+        ),
+        payments: options(
+            pairs(&ledger::PAYMENTS),
+            t.payment_method.as_deref().unwrap_or(""),
+        ),
+        wallets: options(
+            l.wallets.iter().map(|w| (w.0.to_string(), w.1.clone())),
+            &t.wallet_id.to_string(),
+        ),
+        statuses: options(
+            pairs(&[
+                ("planned", "Previsto"),
+                ("settled", "Realizado"),
+                ("cancelled", "Cancelado"),
+            ]),
+            &t.status,
+        ),
+        item: Item::from(t.clone()),
+        t,
+        history,
+    })
+}
+
+pub async fn update(
+    State(st): State<AppState>,
+    house: House,
+    Path(id): Path<Uuid>,
+    axum::Form(v): FormMap,
+) -> Result<Response> {
+    let edit = ledger::Edit {
+        description: field(&v, "description").into(),
+        amount: money::parse(field(&v, "amount"))
+            .ok_or_else(|| AppError::invalid("Valor inválido."))?,
+        category: uuid_field(&v, "category"),
+        responsible: responsible_from(&v),
+        date: date_field(&v, "date")?.ok_or_else(|| AppError::invalid("Informe a data."))?,
+        due: date_field(&v, "due")?,
+        status: field(&v, "status").into(),
+        settled_on: date_field(&v, "settled_on")?,
+        payment: Some(field(&v, "payment").to_string()).filter(|s| !s.is_empty()),
+        wallet: uuid_field(&v, "wallet").ok_or_else(|| AppError::invalid("Escolha a carteira."))?,
+        note: field(&v, "note").into(),
+        version: field(&v, "version").parse().unwrap_or(0),
+        future: field(&v, "scope") == "future",
+    };
+    let mut tx = st.db.begin().await?;
+    ledger::update(&mut tx, house.actor, id, edit).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/transactions/{id}?ok=salvo")).into_response())
+}
+
+pub async fn action(
+    State(st): State<AppState>,
+    house: House,
+    Path((id, action)): Path<(Uuid, String)>,
+    axum::Form(v): FormMap,
+) -> Result<Response> {
+    let mut tx = st.db.begin().await?;
+    let to = match action.as_str() {
+        "settle" => {
+            ledger::settle(
+                &mut tx,
+                house.actor,
+                id,
+                date_field(&v, "on")?.unwrap_or_else(dates::today),
+            )
+            .await?;
+            format!("/transactions/{id}?ok=pago")
+        }
+        "partial" => {
+            ledger::settle_part(
+                &mut tx,
+                house.actor,
+                id,
+                money::parse(field(&v, "amount"))
+                    .ok_or_else(|| AppError::invalid("Valor inválido."))?,
+                date_field(&v, "on")?.unwrap_or_else(dates::today),
+                field(&v, "version").parse().unwrap_or(0),
+            )
+            .await?;
+            format!("/transactions/{id}?ok=pago")
+        }
+        "delete" => {
+            ledger::set_deleted(&mut tx, house.actor, id, true).await?;
+            format!("/transactions/{id}?ok=excluido")
+        }
+        "restore" => {
+            ledger::set_deleted(&mut tx, house.actor, id, false).await?;
+            format!("/transactions/{id}?ok=restaurado")
+        }
+        _ => return Err(AppError::NotFound),
+    };
+    tx.commit().await?;
+    Ok(Redirect::to(&to).into_response())
+}

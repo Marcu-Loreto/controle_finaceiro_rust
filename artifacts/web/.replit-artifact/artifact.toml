@@ -1,0 +1,33 @@
+kind = "web"
+previewPath = "/"
+title = "Casa em Dia"
+description = "Orçamento familiar em português, renderizado no servidor em Rust, com agente determinístico para WhatsApp."
+version = "1.0.0"
+id = "artifacts/web"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22333
+
+[services.development]
+run = "bash run.sh"
+
+[services.production]
+
+[services.production.build]
+args = ["bash", "artifacts/web/run.sh", "build"]
+
+[services.production.run]
+args = ["bash", "artifacts/web/run.sh", "prod"]
+
+[services.production.run.env]
+PORT = "22333"
+APP_ENV = "production"
+
+[services.production.health.startup]
+path = "/health"
+
+[services.env]
+PORT = "22333"

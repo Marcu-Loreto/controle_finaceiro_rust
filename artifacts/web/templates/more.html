@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Mais</h1>
+<ul class="menu">
+  <li><a href="/budget">Orçamento e recorrências</a></li>
+  <li><a href="/cards">Cartões e faturas</a></li>
+  <li><a href="/goals">Metas</a></li>
+  <li><a href="/income">Receitas</a></li>
+  <li><a href="/expenses">Despesas</a></li>
+  <li><a href="/transactions?deleted=1">Lixeira</a></li>
+  <li><a href="/settings">Configurações e membros</a></li>
+  <li><a href="/households">Trocar de casa</a></li>
+</ul>
+<form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="ghost" type="submit">Sair</button></form>
+{% endblock %}

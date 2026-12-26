@@ -1,0 +1,9 @@
+{$SITE_ADDRESS} {
+	# O webhook só existe na rede privada; nunca é publicado.
+	@private path /webhooks/* /dev/*
+	respond @private 404
+	encode gzip
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}
