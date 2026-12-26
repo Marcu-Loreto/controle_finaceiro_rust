@@ -388,6 +388,11 @@ pub fn router(st: AppState) -> Router {
             get(auth::account_page).post(auth::change_password),
         )
         .route(
+            "/account/sessions/end-others",
+            post(auth::end_other_sessions),
+        )
+        .route("/account/sessions/{id}/end", post(auth::end_session))
+        .route(
             "/households",
             get(auth::households).post(auth::create_household),
         )

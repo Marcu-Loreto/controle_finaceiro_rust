@@ -10,6 +10,7 @@ Todas as rotas de dados usam somente a casa ativa da sessão.
 | `GET /health` | `200 {"status":"ok"}`; `503` sem banco |
 | `GET/POST /login`, `/register`; `POST /logout` | contas (Argon2id; limite de tentativas) |
 | `GET/POST /account` | trocar a própria senha; encerra as demais sessões |
+| `POST /account/sessions/{id}/end`, `/account/sessions/end-others` | desconectar um aparelho ou todos os outros (só da própria conta; a sessão atual usa `/logout`) |
 | `GET /forgot`; `GET/POST /reset` | instruções (página fixa) e nova senha por link de uso único (código no fragmento `#`) |
 | `GET/POST /households`; `POST /households/select`; `GET/POST /join` | casas e convites (código no fragmento `#`) |
 | `GET /dashboard?month=AAAA-MM` | painel |

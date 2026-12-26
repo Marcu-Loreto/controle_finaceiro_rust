@@ -3,7 +3,7 @@
 <section class="panel">
 <h1>Minha senha</h1>
 <p class="muted">{{ user }}, ao trocar a senha os outros aparelhos conectados saem. Este continua conectado.</p>
-{% if changed %}<p class="banner ok" role="status">Senha alterada. As outras sessões foram encerradas.</p>{% endif %}
+{% if notice != "" %}<p class="banner ok" role="status">{{ notice }}</p>{% endif %}
 {% if error != "" %}<p class="banner warn" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/account">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -13,6 +13,23 @@
   <small class="muted">Mínimo de 10 caracteres.</small>
   <button type="submit">Trocar senha</button>
 </form>
-<p><a href="/dashboard">Voltar</a></p>
 </section>
+<section class="panel">
+<h2>Aparelhos conectados</h2>
+<p class="muted">Perdeu um aparelho? Desconecte-o aqui. Se a senha estava salva nele, troque a senha também.</p>
+<ul class="plain-list">
+{% for s in sessions %}<li>
+  <span><strong>{{ s.device }}</strong><br><small class="muted">Entrou em {{ s.since }}</small></span>
+  {% if s.current %}<em class="tag ok">Este aparelho</em>{% else %}<form method="post" action="/account/sessions/{{ s.id }}/end" data-confirm="Desconectar este aparelho?">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button class="danger" type="submit" aria-label="Desconectar {{ s.device }}, que entrou em {{ s.since }}">Desconectar</button>
+  </form>{% endif %}
+</li>{% endfor %}
+</ul>
+{% if others %}<form method="post" action="/account/sessions/end-others" data-confirm="Desconectar todos os outros aparelhos?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button class="danger wide" type="submit">Desconectar todos os outros</button>
+</form>{% endif %}
+</section>
+<p><a href="/dashboard">Voltar</a></p>
 {% endblock %}

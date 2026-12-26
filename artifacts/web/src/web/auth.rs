@@ -1,7 +1,9 @@
 use super::*;
 use crate::household;
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
+use chrono::{DateTime, Utc};
+use chrono_tz::America::Sao_Paulo;
 use std::collections::HashMap;
 
 #[derive(Template)]
@@ -59,12 +61,51 @@ fn origin(headers: &HeaderMap) -> String {
         .to_string()
 }
 
+/// Rótulo aproximado, só para a pessoa reconhecer o aparelho na lista.
+fn device_label(headers: &HeaderMap) -> String {
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let find = |list: &[(&str, &'static str)]| {
+        list.iter()
+            .find(|(mark, _)| ua.contains(mark))
+            .map(|(_, name)| *name)
+    };
+    // A ordem importa: Android também diz "Linux", e Edge e Opera também dizem "Chrome".
+    let system = find(&[
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("Macintosh", "Mac"),
+        ("CrOS", "Chromebook"),
+        ("Linux", "Linux"),
+    ]);
+    let browser = find(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("SamsungBrowser", "Samsung Internet"),
+        ("Firefox", "Firefox"),
+        ("FxiOS", "Firefox"),
+        ("CriOS", "Chrome"),
+        ("Chrome", "Chrome"),
+        ("Safari", "Safari"),
+    ]);
+    [system, browser]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 async fn start_session(
     st: &AppState,
     jar: CookieJar,
     user: Uuid,
     password_hash: Option<&str>,
     next: &str,
+    device: &str,
 ) -> Result<Response> {
     let token = random_token();
     // Casa única é selecionada automaticamente; com várias, a pessoa escolhe.
@@ -75,11 +116,12 @@ async fn start_session(
             .await?;
     let only = (houses.len() == 1).then(|| houses[0]);
     // FOR SHARE serializa com a troca de senha: um login com a senha antiga não sobrevive a ela.
-    let created = sqlx::query("INSERT INTO sessions (token_hash,user_id,household_id,expires_at) SELECT $1,id,$3,now()+interval '30 days' FROM users WHERE id=$2 AND ($4::text IS NULL OR password_hash=$4) FOR SHARE")
+    let created = sqlx::query("INSERT INTO sessions (token_hash,user_id,household_id,expires_at,device) SELECT $1,id,$3,now()+interval '30 days',$5 FROM users WHERE id=$2 AND ($4::text IS NULL OR password_hash=$4) FOR SHARE")
         .bind(sha(&token))
         .bind(user)
         .bind(only)
         .bind(password_hash)
+        .bind(device)
         .execute(&st.db)
         .await?;
     if created.rows_affected() == 0 {
@@ -106,7 +148,10 @@ pub async fn login(
     )
     .await
     {
-        Ok((user, hash)) => start_session(&st, jar, user, Some(&hash), &next).await,
+        Ok((user, hash)) => {
+            let device = device_label(&headers);
+            start_session(&st, jar, user, Some(&hash), &next, &device).await
+        }
         Err(e @ (AppError::Invalid(_) | AppError::TooMany)) => {
             let page = render(AuthTemplate {
                 register: false,
@@ -143,7 +188,7 @@ pub async fn register(
     )
     .await
     {
-        Ok(user) => start_session(&st, jar, user, None, &next).await,
+        Ok(user) => start_session(&st, jar, user, None, &next, &device_label(&headers)).await,
         Err(e @ AppError::Invalid(_)) => {
             let page = render(AuthTemplate {
                 register: true,
@@ -241,20 +286,96 @@ struct AccountTemplate {
     csrf: String,
     user: String,
     error: String,
-    changed: bool,
+    notice: &'static str,
+    sessions: Vec<SessionRow>,
+    others: bool,
+}
+
+struct SessionRow {
+    id: Uuid,
+    device: String,
+    since: String,
+    current: bool,
+}
+
+async fn account(
+    st: &AppState,
+    csrf: Csrf,
+    user: User,
+    error: String,
+    notice: &'static str,
+) -> Result<Response> {
+    let rows: Vec<(Uuid, String, DateTime<Utc>, bool)> = sqlx::query_as("SELECT id, device, created_at, token_hash=$2 AS current FROM sessions WHERE user_id=$1 AND expires_at > now() ORDER BY current DESC, created_at DESC")
+        .bind(user.id)
+        .bind(&user.session_hash)
+        .fetch_all(&st.db)
+        .await?;
+    let sessions: Vec<SessionRow> = rows
+        .into_iter()
+        .map(|(id, device, at, current)| SessionRow {
+            id,
+            device: if device.is_empty() {
+                "Aparelho não identificado".into()
+            } else {
+                device
+            },
+            since: at
+                .with_timezone(&Sao_Paulo)
+                .format("%d/%m/%Y às %H:%M")
+                .to_string(),
+            current,
+        })
+        .collect();
+    render(AccountTemplate {
+        csrf: csrf.0,
+        user: user.name,
+        error,
+        notice,
+        others: sessions.iter().any(|s| !s.current),
+        sessions,
+    })
 }
 
 pub async fn account_page(
+    State(st): State<AppState>,
     user: User,
     Extension(csrf): Extension<Csrf>,
     Query(q): QueryMap,
 ) -> Result<Response> {
-    render(AccountTemplate {
-        csrf: csrf.0,
-        user: user.name,
-        error: String::new(),
-        changed: field(&q, "ok") == "senha",
-    })
+    let notice = match field(&q, "ok") {
+        "senha" => "Senha alterada. As outras sessões foram encerradas.",
+        "aparelho" => "Aparelho desconectado.",
+        "outros" => "Os outros aparelhos foram desconectados.",
+        _ => "",
+    };
+    account(&st, csrf, user, String::new(), notice).await
+}
+
+// A sessão atual fica de fora das duas ações: para ela existe o botão Sair.
+pub async fn end_session(
+    State(st): State<AppState>,
+    user: User,
+    Path(id): Path<Uuid>,
+) -> Result<Response> {
+    let ended = sqlx::query("DELETE FROM sessions WHERE id=$1 AND user_id=$2 AND token_hash<>$3")
+        .bind(id)
+        .bind(user.id)
+        .bind(&user.session_hash)
+        .execute(&st.db)
+        .await?;
+    if ended.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Redirect::to("/account?ok=aparelho").into_response())
+}
+
+pub async fn end_other_sessions(State(st): State<AppState>, user: User) -> Result<Response> {
+    sqlx::query("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2")
+        .bind(user.id)
+        .bind(&user.session_hash)
+        .execute(&st.db)
+        .await?;
+    Ok(Redirect::to("/account?ok=outros").into_response())
 }
 
 pub async fn change_password(
@@ -273,12 +394,7 @@ pub async fn change_password(
     match done {
         Ok(()) => Ok(Redirect::to("/account?ok=senha").into_response()),
         Err(e @ (AppError::Invalid(_) | AppError::TooMany)) => {
-            let page = render(AccountTemplate {
-                csrf: csrf.0,
-                user: user.name,
-                error: e.message(),
-                changed: false,
-            })?;
+            let page = account(&st, csrf, user, e.message(), "").await?;
             Ok((e.status(), page).into_response())
         }
         Err(e) => Err(e),
