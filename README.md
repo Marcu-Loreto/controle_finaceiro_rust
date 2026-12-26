@@ -153,6 +153,8 @@ $D exec -T postgres pg_restore -U casa -d casa --clean --if-exists --no-owner --
 $D start app worker
 ```
 
+**Aparelhos conectados:** em **Mais → Minha senha** você vê onde a conta está aberta e desconecta um aparelho perdido.
+
 **Esqueceu a senha?** O administrador gera um link em **Configurações → Membros → Link de nova senha**.
 Se for o único administrador, use o comando `senha` acima. Trocar a própria senha: **Mais → Minha senha**.
 
