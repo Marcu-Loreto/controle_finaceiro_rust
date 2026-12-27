@@ -1,0 +1,32 @@
+numero;frase;intencao;valor
+01;Saldo;consulta;
+02;Qual é o meu saldo?;consulta;
+03;Gastei 150 reais no supermercado com o Pix;despesa;150,00
+04;Gastei vinte reais e cinquenta centavos de lanche no Pix;despesa;20,50
+05;Gastei mil duzentos e cinquenta reais e noventa centavos no supermercado;despesa;1250,90
+06;Gastei dois mil e quinhentos reais de aluguel no Pix;despesa;2500,00
+07;Recebi cinco mil de salário;receita;5000,00
+08;Gastei no supermercado;pede valor;
+09;Cancelar;cancela;
+10;Gastei 80 reais de gasolina ontem no débito;despesa;80,00
+11;Paguei 120 de luz hoje no boleto;despesa;120,00
+12;Paguei 90 reais de água no Pix;despesa;90,00
+13;Gastei 35 reais de transporte em dinheiro;despesa;35,00
+14;Gastei 62,30 na farmácia no débito;despesa;62,30
+15;Comprei 300 reais no supermercado no crédito;despesa;300,00
+16;Gastei 600 reais em 3 parcelas no cartão de crédito;despesa;600,00
+17;Almoço 42 reais no vale refeição;despesa;42,00
+18;Mercado 25 no Pix;despesa;25,00
+19;Recebi 350 reais por Pix;receita;350,00
+20;Quanto gastamos no supermercado?;consulta;
+21;Contas a pagar;consulta;
+22;Últimos gastos;consulta;
+23;Gastos no cartão;consulta;
+24;Relatório de gasolina deste mês;link;
+25;Vou pagar 200 de internet dia 10;despesa prevista;200,00
+26;Gastei quinze reais de lanche;despesa;15,00
+27;Gastei cento e um reais no supermercado;despesa;101,00
+28;Gastei 1000 reais de saúde no Pix;despesa;1000,00
+29;Gastei nove reais e noventa centavos de lanche no Pix;despesa;9,90
+30;(silêncio de 3 segundos);nada;
+31;Mensagem longa de 1 minuto contando o dia e, no fim, gastei 50 reais de gasolina;despesa;50,00

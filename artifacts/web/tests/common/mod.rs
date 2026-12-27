@@ -30,6 +30,7 @@ pub fn config(database_url: String) -> Config {
         audio_max_bytes: 1024 * 1024,
         audio_max_secs: 30,
         static_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/static").into(),
+        asr: Default::default(),
     }
 }
 

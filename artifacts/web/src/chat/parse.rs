@@ -934,4 +934,35 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 12, 24)
         );
     }
+
+    /// Saídas típicas de ASR (pontuação, "R$", números por extenso).
+    #[test]
+    fn transcription_variants_keep_intent_and_amount() {
+        let d = dict();
+        for text in ["Saldo", "Saldo!", "Saldo.", "Qual é o meu saldo?"] {
+            assert!(
+                matches!(
+                    parse(text, today(), &d),
+                    Intent::Query {
+                        kind: QueryKind::Balance,
+                        ..
+                    }
+                ),
+                "{text}"
+            );
+        }
+        for (text, cents, income) in [
+            ("Gastei 150 reais no supermercado com o Pix", 15000, false),
+            ("Gastei R$ 150 no supermercado com o Pix.", 15000, false),
+            ("Gastei vinte reais e cinquenta centavos.", 2050, false),
+            ("Gastei R$ 1.250,90.", 125090, false),
+            ("Gastei dois mil e quinhentos reais", 250000, false),
+            ("Recebi cinco mil de salário.", 500000, true),
+        ] {
+            let e = entry(text);
+            assert_eq!((e.amount, e.income), (Some(cents), income), "{text}");
+        }
+        assert_eq!(entry("Gastei no supermercado.").amount, None);
+        assert_eq!(parse("Cancelar.", today(), &d), Intent::Cancel);
+    }
 }

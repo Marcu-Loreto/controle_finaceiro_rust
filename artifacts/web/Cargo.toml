@@ -1,6 +1,6 @@
 [package]
 name = "casa-em-dia"
-version = "0.1.0"
+version = "1.2.0-rc.1"
 edition = "2024"
 rust-version = "1.88"
 default-run = "casa-web"
@@ -45,6 +45,8 @@ url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+# Só para a Groq simulada dos testes.
+axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["cookies", "json"] }
 tower = { version = "0.5", features = ["util"] }
