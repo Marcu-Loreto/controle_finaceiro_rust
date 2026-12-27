@@ -17,4 +17,4 @@ cp -r static/. "$STATIC_DIR"
 for _ in $(seq 1 60); do curl -fsS "$APP_BASE_URL/health" >/dev/null 2>&1 && break; sleep 0.5; done
 ./target/debug/casa-worker & worker=$!
 trap 'kill $web $worker 2>/dev/null || true; rm -rf "$STATIC_DIR"' EXIT
-BASE="$APP_BASE_URL" node e2e/run.mjs
+BASE="$APP_BASE_URL" node "${E2E_SCRIPT:-e2e/run.mjs}"

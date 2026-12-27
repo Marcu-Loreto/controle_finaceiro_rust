@@ -13,6 +13,7 @@ use crate::{
     ledger::Actor,
 };
 use askama::Template;
+use axum::extract::MatchedPath;
 use axum::{
     Extension, Json, Router,
     body::Body,
@@ -26,6 +27,7 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use hmac::{Hmac, Mac};
 use std::collections::HashMap;
 use tower_http::services::ServeDir;
+use tracing::Instrument;
 use uuid::Uuid;
 
 pub type FormMap = axum::Form<HashMap<String, String>>;
@@ -74,6 +76,35 @@ pub fn same(a: &str, b: &str) -> bool {
             .zip(b.bytes())
             .fold(0u8, |acc, (x, y)| acc | (x ^ y))
             == 0
+}
+
+/// Identificador, status e tempo de cada requisição. Registra o modelo da rota
+/// (ex.: `/transactions/{id}`), nunca o endereço real, parâmetros, cookies ou corpo.
+async fn observe(req: Request, next: Next) -> Response {
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("(outra)", |p| p.as_str())
+        .to_string();
+    let method = req.method().clone();
+    let id = Uuid::new_v4().simple().to_string();
+    let span = tracing::info_span!("req", id = %id);
+    let start = std::time::Instant::now();
+    let mut res = next.run(req).instrument(span.clone()).await;
+    let status = res.status().as_u16();
+    let ms = start.elapsed().as_millis() as u64;
+    let quiet = route == "/health" || route == "/live/version" || route.starts_with("/static");
+    span.in_scope(|| {
+        if status >= 500 {
+            tracing::error!(%method, route, status, ms, "requisição");
+        } else if !quiet {
+            tracing::info!(%method, route, status, ms, "requisição");
+        }
+    });
+    if let Ok(v) = HeaderValue::from_str(&id) {
+        res.headers_mut().insert("x-request-id", v);
+    }
+    res
 }
 
 /// CSRF (token ligado à sessão) e cabeçalhos de segurança.
@@ -480,5 +511,6 @@ pub fn router(st: AppState) -> Router {
     }
     app.fallback(|| async { error_page(StatusCode::NOT_FOUND, "Página não encontrada.") })
         .layer(middleware::from_fn_with_state(st.clone(), guard))
+        .layer(middleware::from_fn(observe))
         .with_state(st)
 }

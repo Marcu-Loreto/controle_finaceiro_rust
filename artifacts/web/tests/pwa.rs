@@ -111,3 +111,25 @@ async fn private_pages_are_not_stored_and_repeated_submits_do_not_duplicate() {
         .unwrap();
     assert_eq!(res.status(), 403);
 }
+
+#[tokio::test]
+async fn expired_session_asks_for_login_again() {
+    let app = spawn().await;
+    let (web, _) = register(&app, "Marina").await;
+    web.ok("/households", &[("name", "Casa da Marina")]).await;
+    let res = web
+        .http
+        .get(format!("{}/dashboard", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert!(res.headers().contains_key("x-request-id"));
+    sqlx::query("UPDATE sessions SET expires_at = now() - interval '1 second'")
+        .execute(&app.st.db)
+        .await
+        .unwrap();
+    let res = web.get("/dashboard").await;
+    assert_eq!(res.status, 303);
+    assert!(res.location.starts_with("/login"), "{}", res.location);
+}

@@ -242,6 +242,18 @@ try {
     await page.setViewportSize({ width: 360, height: 740 });
   });
 
+  await step("servidor fora do ar: avisa que os valores podem estar desatualizados", async () => {
+    const other = await browser.newContext({ viewport: { width: 360, height: 740 }, serviceWorkers: "block" });
+    await other.addCookies(await phone.context.cookies());
+    const tab = await other.newPage();
+    await tab.goto(`${BASE}/dashboard`);
+    await tab.route("**/live/version", (r) => r.abort());
+    await tab.getByText("Sem contato com o servidor.").waitFor({ timeout: 8000 });
+    await tab.unroute("**/live/version");
+    await tab.getByText("Sem contato com o servidor.").waitFor({ state: "hidden", timeout: 8000 });
+    await other.close();
+  });
+
   await step("logout: a sessão acaba e nada privado fica no aparelho", async () => {
     await page.goto(`${BASE}/more`);
     await submit(page, "Sair");
