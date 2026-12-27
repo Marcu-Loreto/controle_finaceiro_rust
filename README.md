@@ -5,6 +5,7 @@ computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda
 
 - [Guia rápido: Windows e WhatsApp](#guia-rápido-windows-com-docker-desktop-e-whatsapp)
 - [Linux](#guia-rápido-linux) · [macOS](#guia-rápido-macos) · [iPhone e iPad](#iphone-e-ipad)
+- [App no celular (PWA), implantação e volta atrás](docs/pwa-release.md) · [Changelog](CHANGELOG.md)
 - [Funcionalidades](#funcionalidades)
 - [Como funciona](#como-funciona)
 - [Como se cadastrar](#como-se-cadastrar)

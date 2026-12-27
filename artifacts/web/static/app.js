@@ -2,7 +2,6 @@
 (function () {
   const stored = (() => { try { return localStorage.getItem("theme"); } catch { return null; } })();
   if (stored) document.documentElement.dataset.theme = stored;
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -32,7 +31,56 @@
       out.textContent = `Primeira fatura sugerida: ${j.label}. Altere o mês acima se precisar.`;
     } catch { out.textContent = "Não foi possível sugerir a fatura agora."; }
   }
-  function network() { const o = $("#offline"); if (o) o.hidden = navigator.onLine; }
+  const OFFLINE = "Sem conexão. Nada será gravado até a rede voltar.";
+  const STALE = "Sem contato com o servidor. Os valores na tela podem estar desatualizados.";
+  function network(reachable = true) {
+    const o = $("#offline");
+    if (!o) return;
+    o.textContent = navigator.onLine ? STALE : OFFLINE;
+    o.hidden = navigator.onLine && reachable;
+  }
+
+  // Versão nova do app: avisa e só troca quando a pessoa pedir.
+  let updating = false;
+  function offerUpdate(worker) {
+    if ($("#app-update")) return;
+    const bar = document.createElement("div");
+    bar.id = "app-update"; bar.className = "banner info"; bar.setAttribute("role", "status");
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = "Atualizar";
+    button.addEventListener("click", () => {
+      if (dirty && !confirm("Atualizar agora descarta o que você digitou. Continuar?")) return;
+      updating = true; worker.postMessage("skip-waiting");
+    });
+    bar.append("Há uma versão nova do aplicativo. ", button);
+    document.body.prepend(bar);
+  }
+  async function serviceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (updating) location.reload(); });
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+      if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+      reg.addEventListener("updatefound", () => {
+        const next = reg.installing;
+        next.addEventListener("statechange", () => {
+          if (next.state === "installed" && navigator.serviceWorker.controller) offerUpdate(next);
+        });
+      });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    } catch { /* sem service worker o site continua funcionando */ }
+  }
+
+  // Botão "Instalar" só aparece quando o navegador oferece a instalação (Android e desktop).
+  let installPrompt = null;
+  const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  function showInstall() {
+    const b = $("[data-install]"), done = $("[data-installed]");
+    if (b) b.hidden = !installPrompt || installed();
+    if (done) done.hidden = !installed();
+  }
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; showInstall(); });
+  window.addEventListener("appinstalled", () => { installPrompt = null; showInstall(); });
 
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
@@ -45,6 +93,7 @@
     }
     if (t.matches("[data-back]")) history.length > 1 ? history.back() : location.assign("/dashboard");
     if (t.matches("[data-reload]")) location.reload();
+    if (t.matches("[data-install]") && installPrompt) { installPrompt.prompt(); installPrompt = null; showInstall(); }
     if (t.matches("[data-category]")) {
       t.closest("form").elements.category.value = t.dataset.category;
       $$("[data-category]").forEach((b) => b.setAttribute("aria-pressed", String(b === t)));
@@ -92,8 +141,8 @@
     $$("form[data-sent]").forEach((f) => { delete f.dataset.sent; $$("button", f).forEach((b) => (b.disabled = false)); });
     const l = $("#loading"); if (l) l.hidden = true;
   });
-  window.addEventListener("online", network);
-  window.addEventListener("offline", network);
+  window.addEventListener("online", () => network());
+  window.addEventListener("offline", () => network());
 
   // Atualização entre sessões: consulta a versão da casa a cada 3 s sem descartar formulários em uso.
   async function poll() {
@@ -101,6 +150,7 @@
     if (!body.dataset.version || document.hidden || !navigator.onLine) return;
     try {
       const r = await fetch("/live/version", { headers: { accept: "application/json" }, redirect: "manual" });
+      network(r.status < 500);
       if (!r.ok) return;
       const { version } = await r.json();
       if (String(version) === body.dataset.version) return;
@@ -112,7 +162,7 @@
       $("#content").replaceWith(doc.getElementById("content"));
       body.dataset.version = doc.body.dataset.version;
       setup();
-    } catch { /* tenta de novo no próximo ciclo */ }
+    } catch { network(false); /* tenta de novo no próximo ciclo */ }
   }
-  document.addEventListener("DOMContentLoaded", () => { network(); setup(); setInterval(poll, 3000); });
+  document.addEventListener("DOMContentLoaded", () => { network(); setup(); showInstall(); serviceWorker(); setInterval(poll, 3000); });
 })();

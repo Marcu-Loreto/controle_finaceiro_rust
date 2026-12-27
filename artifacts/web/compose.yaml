@@ -3,7 +3,7 @@ name: casa-em-dia
 
 x-app: &app
   build: .
-  image: casa-em-dia:local
+  image: ${CASA_IMAGE:-casa-em-dia:local}
   restart: unless-stopped
   logging: &logging
     driver: json-file
@@ -75,7 +75,7 @@ services:
     mem_limit: 700m
 
   transcription-model:
-    image: casa-em-dia:local
+    image: ${CASA_IMAGE:-casa-em-dia:local}
     build: .
     restart: "no"
     command:
@@ -91,7 +91,7 @@ services:
   # Alternativa opcional: docker compose --profile asr-http up -d
   transcription:
     profiles: [asr-http]
-    image: casa-em-dia:local
+    image: ${CASA_IMAGE:-casa-em-dia:local}
     build: .
     restart: unless-stopped
     command: ["whisper-server", "--host", "0.0.0.0", "--port", "8090", "-m", "/models/ggml-base.bin", "-l", "pt", "-t", "1", "-bs", "5", "-bo", "5"]

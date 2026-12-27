@@ -486,6 +486,37 @@ pub fn new_tx_from(v: &HashMap<String, String>) -> Result<NewTx> {
     })
 }
 
+/// Reenvio idêntico é ignorado pelo livro-caixa. Se o formulário já gravado voltar com outros
+/// dados (botão voltar, rede instável), avisa em vez de responder "salvo" sem gravar.
+async fn ensure_same_submission(
+    conn: &mut sqlx::PgConnection,
+    household: Uuid,
+    n: &NewTx,
+) -> Result<()> {
+    let Some(key) = &n.origin_key else {
+        return Ok(());
+    };
+    let (count, same): (i64, Option<bool>) = sqlx::query_as(
+        "SELECT count(*), bool_and(kind=$3 AND category_id IS NOT DISTINCT FROM $4 AND note=$5)
+                AND sum(amount_cents)=$6
+         FROM transactions WHERE household_id=$1 AND (origin_key=$2 OR starts_with(origin_key, $2||'#'))",
+    )
+    .bind(household)
+    .bind(key)
+    .bind(&n.kind)
+    .bind(n.category)
+    .bind(&n.note)
+    .bind(n.amount)
+    .fetch_one(conn)
+    .await?;
+    if count > 0 && same != Some(true) {
+        return Err(AppError::invalid(
+            "Este formulário já tinha sido salvo com outros dados. Confira em Lançamentos; para registrar outro, abra um novo lançamento.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create(
     State(st): State<AppState>,
     house: House,
@@ -495,6 +526,7 @@ pub async fn create(
     let result: Result<()> = async {
         let new = new_tx_from(&v)?;
         let mut tx = st.db.begin().await?;
+        ensure_same_submission(&mut tx, house.actor.household, &new).await?;
         ledger::create(&mut tx, house.actor, new).await?;
         tx.commit().await?;
         Ok(())

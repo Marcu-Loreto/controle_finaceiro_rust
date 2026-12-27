@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.1.0-rc.1 — 27/12/2026 (candidata, não publicada)
+- App instalável revisado: ícones, atalhos e instruções em **Mais → Instalar no celular**.
+- Atualização do app só quando você toca em **Atualizar**.
+- Telas claras para falta de conexão e envio não confirmado.
+- Formulário reenviado com outros dados não responde mais "salvo".
+- Ajustes para iPhone e telas de 320 a 430 px.
+- **Correção:** a imagem Docker não usa mais AVX no Whisper.
+- `CASA_IMAGE` permite escolher a imagem no `compose.yaml`.
+
+## 1.0.0
+- Versão do ramo `main` antes do PWA.

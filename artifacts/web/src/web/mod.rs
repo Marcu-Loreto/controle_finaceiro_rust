@@ -145,7 +145,10 @@ async fn guard(
             HeaderValue::from_static("max-age=31536000"),
         );
     }
-    if !is_static {
+    if is_static {
+        // Sempre revalidar: um app.js antigo não pode sobreviver a uma atualização.
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    } else {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         if existing.is_none() {
             if let Ok(v) = HeaderValue::from_str(&cookie(&st, SEED_COOKIE, seed).to_string()) {
@@ -154,6 +157,38 @@ async fn guard(
         }
     }
     res
+}
+
+/// Arquivos públicos guardados pelo service worker; mudar qualquer um gera uma versão nova.
+const SHELL: [&str; 7] = [
+    "sw.js",
+    "app.css",
+    "app.js",
+    "icon-192.png",
+    "icon-512.png",
+    "offline.html",
+    "unconfirmed.html",
+];
+
+async fn service_worker(State(st): State<AppState>) -> Response {
+    let dir = std::path::Path::new(&st.cfg.static_dir);
+    let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+    let mut script = String::new();
+    for name in SHELL {
+        let Ok(bytes) = tokio::fs::read(dir.join(name)).await else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        if name == "sw.js" {
+            script = String::from_utf8_lossy(&bytes).into_owned();
+        }
+        sha2::Digest::update(&mut hash, &bytes);
+    }
+    let version = hex::encode(sha2::Digest::finalize(hash));
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        script.replace("__VERSION__", &version[..12]),
+    )
+        .into_response()
 }
 
 #[derive(Template)]
@@ -430,7 +465,7 @@ pub fn router(st: AppState) -> Router {
             post(hooks::evolution_webhook).layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .nest_service("/static", ServeDir::new(&static_dir))
-        .route_service("/sw.js", file("sw.js"))
+        .route("/sw.js", get(service_worker))
         .route_service("/manifest.webmanifest", file("manifest.webmanifest"));
     if st.cfg.simulator && !st.cfg.production {
         app = app

@@ -10,8 +10,11 @@ export APP_BASE_URL="http://localhost:$PORT" SESSION_SECRET="segredo-exclusivo-d
 if [ -x .local-data/bin/whisper-cli ] && [ -f .local-data/models/ggml-base.bin ]; then
   export WHISPER_BIN="$PWD/.local-data/bin/whisper-cli" WHISPER_MODEL="$PWD/.local-data/models/ggml-base.bin"
 fi
+# Cópia dos estáticos: o teste de atualização altera um arquivo.
+export STATIC_DIR="$(mktemp -d /tmp/casa-static.XXXXXX)"
+cp -r static/. "$STATIC_DIR"
 ./target/debug/casa-web & web=$!
 for _ in $(seq 1 60); do curl -fsS "$APP_BASE_URL/health" >/dev/null 2>&1 && break; sleep 0.5; done
 ./target/debug/casa-worker & worker=$!
-trap 'kill $web $worker 2>/dev/null || true' EXIT
+trap 'kill $web $worker 2>/dev/null || true; rm -rf "$STATIC_DIR"' EXIT
 BASE="$APP_BASE_URL" node e2e/run.mjs
