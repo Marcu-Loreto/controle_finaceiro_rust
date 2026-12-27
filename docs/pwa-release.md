@@ -18,7 +18,7 @@ Candidata para homologação. **Não foi publicada em produção.**
 | N03 | Autorização no servidor inalterada | testes de isolamento | Aprovado |
 | N04 | Rótulos, foco, contraste, zoom livre, áreas seguras | `e2e/audit.mjs`: axe-core, WCAG 2.2 AA, temas claro e escuro, sem violações | Checagem automática aprovada; **leitor de tela e revisão manual pendentes** |
 | N05 | Páginas no servidor, sem bibliotecas no cliente | `e2e/audit.mjs` (laboratório, tabela abaixo) | Dentro das metas em laboratório; **aparelho e servidor reais pendentes** |
-| N06 | Whisper sem AVX; uma transcrição por vez; limites por variável (`APP_MEM_LIMIT`, `WORKER_MEM_LIMIT`, `APP_CPUS`, `WORKER_CPUS`) | desmontagem local com as mesmas opções; verificação no Dockerfile; `docker compose config` | **Construção Docker não executada**; ThinkPad e temperatura pendentes |
+| N06 | Whisper sem AVX; uma transcrição por vez; limites por variável (`APP_MEM_LIMIT`, `WORKER_MEM_LIMIT`, `APP_CPUS`, `WORKER_CPUS`) | desmontagem local com as mesmas opções; verificação no Dockerfile; `docker compose config` | [Construção Docker e testes aprovados no GitHub Actions](https://github.com/Marcu-Loreto/controle_finaceiro_rust/actions/runs/52119784157) (commit `35912b9`); ThinkPad e temperatura pendentes |
 | N07 | Cada requisição web registra identificador (`x-request-id`), rota modelo, status e tempo; sem parâmetros, cookies ou corpo | `pwa.rs` (cabeçalho); revisão do código | Aprovado para o app web; sem painel de métricas; o worker usa o número da fila |
 | N08 | Sem migração nova; `/health` e variáveis preservados | testes | Aprovado; backup antes do deploy continua obrigatório |
 
@@ -77,6 +77,6 @@ banco não precisa ser restaurado. O service worker antigo volta ao abrir o app 
 | R3 offline | Fila em IndexedDB com UUID por operação; o servidor já usa `origin_key` único por casa; conflito rejeitado, nunca sobrescrito; limpar no logout | aprovação de privacidade |
 | R3 passkeys | WebAuthn com RP ID igual ao domínio de produção; senha continua como alternativa | aprovação |
 
-## Verificação automática (opcional)
-Copie `docs/ci-exemplo.yml` para `.github/workflows/pwa.yml` pelo site do GitHub: ele roda os testes e constrói a imagem.
-A conexão usada no desenvolvimento não tem permissão para criar esse arquivo.
+## Verificação automática
+`.github/workflows/pwa.yml` roda formatação, lint, testes Rust e a construção da imagem a cada envio ao ramo e em
+pull requests. Ela não roda os testes de navegador nem a transcrição real.
