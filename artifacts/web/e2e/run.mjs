@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 
 const BASE = process.env.BASE;
 const SHOTS = process.env.SHOTS ?? "/tmp/casa-shots";
@@ -15,7 +15,7 @@ async function session(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, locale: "pt-BR", acceptDownloads: true });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => { if (m.type() === "error" && !/ERR_INTERNET_DISCONNECTED|status of 4\d\d/.test(m.text())) errors.push(m.text()); });
+  page.on("console", (m) => { if (m.type() === "error" && !/ERR_INTERNET_DISCONNECTED|ERR_FAILED|status of 4\d\d/.test(m.text())) errors.push(m.text()); });
   page.on("dialog", (d) => d.accept());
   return { context, page };
 }
@@ -174,6 +174,92 @@ try {
     }
     await noOverflow(page, "simulador 360");
     await page.screenshot({ path: `${SHOTS}/conversa-360.png`, fullPage: true });
+  });
+
+  await step("PWA: manifesto instalável e service worker no controle", async () => {
+    await page.goto(`${BASE}/dashboard`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    assert.ok(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)));
+    const cdp = await phone.context.newCDPSession(page);
+    const manifest = await cdp.send("Page.getAppManifest");
+    assert.deepEqual(manifest.errors, []);
+    const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+    assert.deepEqual(installabilityErrors.filter((e) => e.errorId !== "in-incognito"), []);
+    await page.goto(`${BASE}/more`);
+    await page.getByText("Instalar no celular").click();
+    await page.getByText("Adicionar à Tela de Início").waitFor();
+    await noOverflow(page, "instalação 360");
+  });
+
+  const cached = () => page.evaluate(async () => {
+    const out = [];
+    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) out.push(new URL(r.url).pathname);
+    return out.sort();
+  });
+  await step("PWA: o cache guarda somente arquivos públicos", async () => {
+    for (const path of ["/dashboard", "/transactions", "/reports", "/settings"]) await page.goto(BASE + path);
+    const list = await cached();
+    assert.ok(list.length > 0);
+    assert.ok(list.every((p) => p.startsWith("/static/")), list.join(", "));
+  });
+
+  await step("PWA: sem rede, abre a tela genérica e não confirma envios", async () => {
+    await page.goto(`${BASE}/transactions/new`);
+    await page.getByLabel("Valor (R$)").fill("8");
+    await page.getByRole("button", { name: "lanche" }).click();
+    await phone.context.setOffline(true);
+    // form.submit() ignora o bloqueio do app.js, como uma queda no meio do envio.
+    await Promise.all([page.waitForNavigation(), page.evaluate(() => document.querySelector("form.entry").submit())]);
+    await page.getByRole("heading", { name: "Não foi possível confirmar o envio" }).waitFor();
+    await page.goto(`${BASE}/dashboard`);
+    await page.getByRole("heading", { name: "Sem conexão" }).waitFor();
+    assert.equal(await page.getByText("R$").count(), 0);
+    await noOverflow(page, "sem conexão 360");
+    await phone.context.setOffline(false);
+    await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Tentar novamente" }).click()]);
+    await page.getByRole("heading", { name: /Saldo projetado/ }).waitFor();
+  });
+
+  await step("PWA: versão nova espera o toque em Atualizar e apaga o cache antigo", async () => {
+    const before = await page.evaluate(() => caches.keys());
+    await appendFile(`${process.env.STATIC_DIR}/app.css`, "\n/* versão nova */\n");
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+    await page.getByText("Há uma versão nova do aplicativo.").waitFor({ timeout: 10000 });
+    assert.equal((await page.evaluate(() => caches.keys())).length, 2);
+    await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Atualizar", exact: true }).click()]);
+    await page.waitForFunction(async (old) => { const k = await caches.keys(); return k.length === 1 && k[0] !== old; }, before[0]);
+  });
+
+  await step("telas em 320 e 430 px sem rolagem horizontal", async () => {
+    for (const width of [320, 430]) {
+      await page.setViewportSize({ width, height: 740 });
+      for (const path of ["/dashboard", "/transactions", "/transactions/new", "/reports", "/budget", "/cards", "/goals", "/settings", "/more", "/account"]) {
+        await page.goto(BASE + path);
+        await noOverflow(page, `${path} ${width}`);
+      }
+    }
+    await page.setViewportSize({ width: 360, height: 740 });
+  });
+
+  await step("servidor fora do ar: avisa que os valores podem estar desatualizados", async () => {
+    const other = await browser.newContext({ viewport: { width: 360, height: 740 }, serviceWorkers: "block" });
+    await other.addCookies(await phone.context.cookies());
+    const tab = await other.newPage();
+    await tab.goto(`${BASE}/dashboard`);
+    await tab.route("**/live/version", (r) => r.abort());
+    await tab.getByText("Sem contato com o servidor.").waitFor({ timeout: 8000 });
+    await tab.unroute("**/live/version");
+    await tab.getByText("Sem contato com o servidor.").waitFor({ state: "hidden", timeout: 8000 });
+    await other.close();
+  });
+
+  await step("logout: a sessão acaba e nada privado fica no aparelho", async () => {
+    await page.goto(`${BASE}/more`);
+    await submit(page, "Sair");
+    await page.goto(`${BASE}/dashboard`);
+    await page.getByRole("button", { name: "Entrar" }).waitFor();
+    assert.ok((await cached()).every((p) => p.startsWith("/static/")));
   });
 
   await step("sem erros de JavaScript", async () => assert.deepEqual(errors, []));

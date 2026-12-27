@@ -12,7 +12,7 @@ if [ ! -x .local-data/bin/whisper-cli ]; then
   src="$(mktemp -d /tmp/whisper.XXXXXX)"
   trap 'rm -rf "$src"' EXIT
   git clone -q --depth 1 --branch "$TAG" https://github.com/ggml-org/whisper.cpp "$src"
-  build="cmake -S $src -B $src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF && cmake --build $src/build -j 3 --target whisper-cli"
+  build="cmake -S $src -B $src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_SSE42=ON -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF && cmake --build $src/build -j 3 --target whisper-cli"
   if command -v cmake >/dev/null; then bash -c "$build"; else nix-shell -p cmake --run "$build"; fi
   cp "$src/build/bin/whisper-cli" .local-data/bin/
 fi

@@ -13,6 +13,7 @@ use crate::{
     ledger::Actor,
 };
 use askama::Template;
+use axum::extract::MatchedPath;
 use axum::{
     Extension, Json, Router,
     body::Body,
@@ -26,6 +27,7 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use hmac::{Hmac, Mac};
 use std::collections::HashMap;
 use tower_http::services::ServeDir;
+use tracing::Instrument;
 use uuid::Uuid;
 
 pub type FormMap = axum::Form<HashMap<String, String>>;
@@ -74,6 +76,35 @@ pub fn same(a: &str, b: &str) -> bool {
             .zip(b.bytes())
             .fold(0u8, |acc, (x, y)| acc | (x ^ y))
             == 0
+}
+
+/// Identificador, status e tempo de cada requisição. Registra o modelo da rota
+/// (ex.: `/transactions/{id}`), nunca o endereço real, parâmetros, cookies ou corpo.
+async fn observe(req: Request, next: Next) -> Response {
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("(outra)", |p| p.as_str())
+        .to_string();
+    let method = req.method().clone();
+    let id = Uuid::new_v4().simple().to_string();
+    let span = tracing::info_span!("req", id = %id);
+    let start = std::time::Instant::now();
+    let mut res = next.run(req).instrument(span.clone()).await;
+    let status = res.status().as_u16();
+    let ms = start.elapsed().as_millis() as u64;
+    let quiet = route == "/health" || route == "/live/version" || route.starts_with("/static");
+    span.in_scope(|| {
+        if status >= 500 {
+            tracing::error!(%method, route, status, ms, "requisição");
+        } else if !quiet {
+            tracing::info!(%method, route, status, ms, "requisição");
+        }
+    });
+    if let Ok(v) = HeaderValue::from_str(&id) {
+        res.headers_mut().insert("x-request-id", v);
+    }
+    res
 }
 
 /// CSRF (token ligado à sessão) e cabeçalhos de segurança.
@@ -145,7 +176,10 @@ async fn guard(
             HeaderValue::from_static("max-age=31536000"),
         );
     }
-    if !is_static {
+    if is_static {
+        // Sempre revalidar: um app.js antigo não pode sobreviver a uma atualização.
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    } else {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         if existing.is_none() {
             if let Ok(v) = HeaderValue::from_str(&cookie(&st, SEED_COOKIE, seed).to_string()) {
@@ -154,6 +188,38 @@ async fn guard(
         }
     }
     res
+}
+
+/// Arquivos públicos guardados pelo service worker; mudar qualquer um gera uma versão nova.
+const SHELL: [&str; 7] = [
+    "sw.js",
+    "app.css",
+    "app.js",
+    "icon-192.png",
+    "icon-512.png",
+    "offline.html",
+    "unconfirmed.html",
+];
+
+async fn service_worker(State(st): State<AppState>) -> Response {
+    let dir = std::path::Path::new(&st.cfg.static_dir);
+    let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+    let mut script = String::new();
+    for name in SHELL {
+        let Ok(bytes) = tokio::fs::read(dir.join(name)).await else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        if name == "sw.js" {
+            script = String::from_utf8_lossy(&bytes).into_owned();
+        }
+        sha2::Digest::update(&mut hash, &bytes);
+    }
+    let version = hex::encode(sha2::Digest::finalize(hash));
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        script.replace("__VERSION__", &version[..12]),
+    )
+        .into_response()
 }
 
 #[derive(Template)]
@@ -430,7 +496,7 @@ pub fn router(st: AppState) -> Router {
             post(hooks::evolution_webhook).layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .nest_service("/static", ServeDir::new(&static_dir))
-        .route_service("/sw.js", file("sw.js"))
+        .route("/sw.js", get(service_worker))
         .route_service("/manifest.webmanifest", file("manifest.webmanifest"));
     if st.cfg.simulator && !st.cfg.production {
         app = app
@@ -445,5 +511,6 @@ pub fn router(st: AppState) -> Router {
     }
     app.fallback(|| async { error_page(StatusCode::NOT_FOUND, "Página não encontrada.") })
         .layer(middleware::from_fn_with_state(st.clone(), guard))
+        .layer(middleware::from_fn(observe))
         .with_state(st)
 }

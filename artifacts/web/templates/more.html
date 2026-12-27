@@ -12,5 +12,14 @@
   <li><a href="/households">Trocar de casa</a></li>
   <li><a href="/account">Minha senha</a></li>
 </ul>
+<details class="panel" id="instalar"><summary>Instalar no celular</summary>
+  <p data-installed hidden>Você já está usando o aplicativo instalado.</p>
+  <p><button type="button" data-install hidden>Instalar o Casa em Dia</button></p>
+  <h2>Android (Chrome)</h2>
+  <p>Toque no menu <strong>⋮</strong> e em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p>
+  <h2>iPhone e iPad (Safari)</h2>
+  <p>Toque em <strong>Compartilhar</strong> e em <strong>Adicionar à Tela de Início</strong>. Pode ser preciso entrar na conta de novo no app instalado.</p>
+  <p class="muted">A instalação exige o endereço com https. O app precisa de internet para consultar e gravar.</p>
+</details>
 <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="ghost" type="submit">Sair</button></form>
 {% endblock %}

@@ -3,7 +3,7 @@ name: casa-em-dia
 
 x-app: &app
   build: .
-  image: casa-em-dia:local
+  image: ${CASA_IMAGE:-casa-em-dia:local}
   restart: unless-stopped
   logging: &logging
     driver: json-file
@@ -50,7 +50,8 @@ services:
       timeout: 5s
       retries: 6
     networks: [web, data, hooks]
-    mem_limit: 160m
+    mem_limit: ${APP_MEM_LIMIT:-160m}
+    cpus: ${APP_CPUS:-0}
 
   worker:
     <<: *app
@@ -72,10 +73,12 @@ services:
       test: ["CMD-SHELL", "test -n \"$(find /tmp/casa-worker.alive -mmin -4)\""]
       interval: 30s
     networks: [data, hooks, asr]
-    mem_limit: 700m
+    # Uma transcrição por vez; reduza WORKER_CPUS se o processador aquecer.
+    mem_limit: ${WORKER_MEM_LIMIT:-700m}
+    cpus: ${WORKER_CPUS:-0}
 
   transcription-model:
-    image: casa-em-dia:local
+    image: ${CASA_IMAGE:-casa-em-dia:local}
     build: .
     restart: "no"
     command:
@@ -91,7 +94,7 @@ services:
   # Alternativa opcional: docker compose --profile asr-http up -d
   transcription:
     profiles: [asr-http]
-    image: casa-em-dia:local
+    image: ${CASA_IMAGE:-casa-em-dia:local}
     build: .
     restart: unless-stopped
     command: ["whisper-server", "--host", "0.0.0.0", "--port", "8090", "-m", "/models/ggml-base.bin", "-l", "pt", "-t", "1", "-bs", "5", "-bo", "5"]

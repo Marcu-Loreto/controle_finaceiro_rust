@@ -1,2 +1,8 @@
-{"name":"Casa em Dia","short_name":"Casa em Dia","lang":"pt-BR","start_url":"/dashboard","scope":"/","display":"standalone","background_color":"#f4f8f6","theme_color":"#047857",
-"icons":[{"src":"/static/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/static/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{"id":"/dashboard","name":"Casa em Dia","short_name":"Casa em Dia","description":"Orçamento familiar","lang":"pt-BR","dir":"ltr",
+"start_url":"/dashboard","scope":"/","display":"standalone","background_color":"#f4f8f6","theme_color":"#047857","categories":["finance"],
+"icons":[{"src":"/static/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+{"src":"/static/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+{"src":"/static/icon-192.png","sizes":"192x192","type":"image/png","purpose":"maskable"},
+{"src":"/static/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
+"shortcuts":[{"name":"Nova despesa","url":"/transactions/new?kind=expense","icons":[{"src":"/static/icon-192.png","sizes":"192x192"}]},
+{"name":"Nova receita","url":"/transactions/new?kind=income","icons":[{"src":"/static/icon-192.png","sizes":"192x192"}]}]}
