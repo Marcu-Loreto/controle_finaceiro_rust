@@ -6,6 +6,7 @@ computador ou pelo WhatsApp, e vê quanto entrou, quanto foi gasto, quanto ainda
 - [Guia rápido: Windows e WhatsApp](#guia-rápido-windows-com-docker-desktop-e-whatsapp)
 - [Linux](#guia-rápido-linux) · [macOS](#guia-rápido-macos) · [iPhone e iPad](#iphone-e-ipad)
 - [App no celular (PWA), implantação e volta atrás](docs/pwa-release.md) · [Changelog](CHANGELOG.md)
+- Transcrição híbrida (Groq opcional): [arquitetura](docs/ASR_HYBRID_ARCHITECTURE.md) · [configuração](docs/ASR_CONFIGURATION.md) · [testes](docs/ASR_TEST_PLAN.md) · [implantação](docs/DEPLOY_HOME_SERVER.md)
 - [Funcionalidades](#funcionalidades)
 - [Como funciona](#como-funciona)
 - [Como se cadastrar](#como-se-cadastrar)
@@ -252,7 +253,7 @@ Depois de conectar um **número dedicado** (veja a instalação):
 | `menu` | Mostra a ajuda |
 | `trocar casa` | Para quem participa de mais de uma casa |
 
-**Áudio:** fale a mesma frase. O Whisper (gratuito) transcreve no próprio computador e a resposta vem **só em texto**.
+**Áudio:** fale a mesma frase. Por padrão nada sai do computador; a Groq é [opcional](docs/ASR_CONFIGURATION.md). O Whisper (gratuito) transcreve no próprio computador e a resposta vem **só em texto**.
 O áudio não é guardado. Confira sempre o resumo antes de confirmar.
 
 ## Instalação

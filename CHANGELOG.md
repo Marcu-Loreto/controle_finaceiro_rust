@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-rc.1 — 27/12/2026 (candidata, não publicada em produção)
+- ASR híbrido opcional: modos `local`, `groq`, `hybrid` e `http`; Groq como primeira opção com reserva local.
+- Sem `ASR_MODE`, o comportamento é o anterior; nenhum áudio vai à nuvem sem `ASR_CLOUD_ENABLED=true`.
+- OGG/Opus do WhatsApp validado e enviado sem conversão; pausa automática após falhas da Groq.
+- Opções para mostrar o texto reconhecido e avisar que o áudio está sendo transcrito.
+- Registro por transcrição sem chave, texto ou áudio.
+- Sem migração de banco, container ou porta nova.
+
 ## 1.1.0-rc.2 — 27/12/2026 (candidata, não publicada)
 - Registro de cada requisição com identificador, status e tempo, sem dados pessoais.
 - Limites de memória e CPU ajustáveis por variável no `compose.yaml`.

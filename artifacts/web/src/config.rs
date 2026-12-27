@@ -1,3 +1,4 @@
+use crate::integrations::asr::settings::AsrSettings;
 use std::env;
 
 #[derive(Clone, Debug)]
@@ -24,6 +25,7 @@ pub struct Config {
     pub audio_max_bytes: usize,
     pub audio_max_secs: u32,
     pub static_dir: String,
+    pub asr: AsrSettings,
 }
 
 fn opt(name: &str) -> Option<String> {
@@ -92,6 +94,7 @@ impl Config {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120),
             static_dir: opt("STATIC_DIR").unwrap_or_else(|| "static".into()),
+            asr: AsrSettings::from_lookup(opt)?,
         })
     }
 }

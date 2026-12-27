@@ -61,8 +61,25 @@ services:
       RUN_MIGRATIONS: "false"
       # FFmpeg + whisper.cpp locais, chamados sem shell (uma transcrição por vez).
       WHISPER_BIN: /usr/local/bin/whisper-cli
-      WHISPER_MODEL: /models/ggml-base.bin
-      ASR_TIMEOUT_SECS: "120"
+      WHISPER_MODEL: ${WHISPER_MODEL:-/models/ggml-base.bin}
+      ASR_TIMEOUT_SECS: ${ASR_TIMEOUT_SECS:-120}
+      # ASR híbrido (só no worker). Vazio = comportamento anterior. Ver docs/ASR_CONFIGURATION.md.
+      ASR_MODE: ${ASR_MODE:-}
+      ASR_CLOUD_ENABLED: ${ASR_CLOUD_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_ASR_MODEL: ${GROQ_ASR_MODEL:-}
+      GROQ_ASR_TIMEOUT_SECS: ${GROQ_ASR_TIMEOUT_SECS:-}
+      GROQ_ASR_CONNECT_TIMEOUT_SECS: ${GROQ_ASR_CONNECT_TIMEOUT_SECS:-}
+      GROQ_ASR_MAX_RETRIES: ${GROQ_ASR_MAX_RETRIES:-}
+      ASR_FALLBACK_ENABLED: ${ASR_FALLBACK_ENABLED:-}
+      ASR_FALLBACK_TIMEOUT_SECS: ${ASR_FALLBACK_TIMEOUT_SECS:-}
+      ASR_TOTAL_TIMEOUT_SECS: ${ASR_TOTAL_TIMEOUT_SECS:-}
+      ASR_LANGUAGE: ${ASR_LANGUAGE:-}
+      WHISPER_THREADS: ${WHISPER_THREADS:-}
+      ASR_SHOW_TRANSCRIPT: ${ASR_SHOW_TRANSCRIPT:-}
+      ASR_PROCESSING_NOTICE: ${ASR_PROCESSING_NOTICE:-}
+      ASR_LOG_METRICS: ${ASR_LOG_METRICS:-}
+      ASR_LOG_TRANSCRIPT: ${ASR_LOG_TRANSCRIPT:-}
       # Para usar o serviço HTTP (perfil asr-http): ASR_HTTP_URL=http://transcription:8090/inference
       ASR_HTTP_URL: ${ASR_HTTP_URL:-}
     volumes: [models:/models:ro]
