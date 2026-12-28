@@ -52,7 +52,7 @@ Também: `CHANGELOG.md`, `docs/DEPLOY_HOME_SERVER.md` e este relatório. Nenhuma
 | `cargo build --release --locked` | aprovado |
 | Navegador, Chromium (`scripts/e2e.sh`) | 23/23, valores conferidos no PostgreSQL |
 | Acessibilidade automática (`e2e/audit.mjs`) | 0 violações |
-| Docker build com trava contra AVX | GitHub Actions do PR; conferir o resultado na própria página |
+| Docker build com trava contra AVX | aprovado no [GitHub Actions](https://github.com/Marcu-Loreto/controle_finaceiro_rust/actions/runs/52286535086), commit `5607f16`, junto com os testes Rust do CI; o commit marcado pela tag só muda este relatório |
 
 O caso relatado (R$ 12.657,32; editar para R$ 250,64; excluir para R$ 125,32) está em
 `reported_case_edit_or_delete_updates_totals` e no cenário de navegador.
