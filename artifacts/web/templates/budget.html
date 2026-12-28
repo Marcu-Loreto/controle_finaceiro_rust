@@ -7,7 +7,7 @@
 {% for b in budgets %}<div class="bar-row"><div class="bar-head"><span>{{ b.name }}</span><span><strong>{{ b.spent }}</strong> de {{ b.limit }}{% if b.over %} <em class="tag deficit">ultrapassado</em>{% endif %}</span></div><div class="bar"><i class="{% if b.over %}deficit{% else %}ok{% endif %}" style="width:{{ b.width }}%"></i></div></div>{% endfor %}
 <form method="post" action="/budget" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
   <label>Categoria<select name="category">{% for o in categories %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
-  <label>Limite mensal (vazio remove)<input name="limit" inputmode="decimal" placeholder="0,00"></label><button type="submit">Salvar limite</button></form>
+  <label>Limite mensal (vazio remove)<input name="limit" inputmode="decimal" placeholder="0,00" data-money></label><button type="submit">Salvar limite</button></form>
 </section>
 <section class="panel"><h2>Recorrências mensais</h2>
 {% if recurrences.is_empty() %}<p class="empty">Nenhuma recorrência.</p>{% endif %}
@@ -16,7 +16,7 @@
 <form method="post" action="/recurrences" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
   <label>Categoria<select name="category">{% for o in rec_categories %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
   <label>Descrição<input name="description" maxlength="200"></label>
-  <label>Valor (R$)<input name="amount" required inputmode="decimal"></label>
+  <label>Valor (R$)<input name="amount" required inputmode="decimal" data-money></label>
   <div class="two"><label>Dia do mês<input type="number" name="day" min="1" max="31" required></label><label>Início<input type="month" name="start" required value="{{ this_month }}"></label></div>
   <label>Término (opcional)<input type="month" name="end"></label>
   <label>Pagamento (despesas)<select name="payment" data-payment>{% for o in payments %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label>

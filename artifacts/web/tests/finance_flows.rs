@@ -260,7 +260,10 @@ async fn card_installments_invoice_and_calendar() {
         .fetch_one(&app.st.db)
         .await
         .unwrap();
-    p.web.ok(&format!("/transactions/{id}/delete"), &[]).await;
+    // Há parcela paga: sem autorizar o estorno, nada é excluído.
+    let delete = format!("/transactions/{id}/delete");
+    assert_eq!(p.web.post(&delete, &[]).await.status, 422);
+    p.web.ok(&delete, &[("reverse_payment", "yes")]).await;
     assert_eq!(
         count(
             &app,

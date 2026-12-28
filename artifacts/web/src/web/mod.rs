@@ -476,7 +476,10 @@ pub fn router(st: AppState) -> Router {
             "/transactions/{id}",
             get(transactions::show).post(transactions::update),
         )
-        .route("/transactions/{id}/{action}", post(transactions::action))
+        .route(
+            "/transactions/{id}/{action}",
+            get(transactions::confirm_delete).post(transactions::action),
+        )
         .route("/budget", get(planning::budget).post(planning::set_budget))
         .route("/recurrences", post(planning::create_recurrence))
         .route("/recurrences/{id}/end", post(planning::end_recurrence))

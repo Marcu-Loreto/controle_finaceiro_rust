@@ -7,9 +7,9 @@
   {% if c.invoices.is_empty() %}<p class="empty">Sem faturas.</p>{% endif %}
   {% for i in c.invoices %}
   <div class="invoice"><div class="bar-head"><span>{{ i.title }}</span><span><strong>{{ i.total }}</strong> <em class="tag {% if i.open %}previsto{% else %}pago{% endif %}">{% if i.open %}em aberto{% else %}paga{% endif %}</em></span></div>
-    <details><summary>Ver parcelas</summary><ul>{% for line in i.items %}<li>{{ line }}</li>{% endfor %}</ul></details>
+    <details><summary>Ver parcelas</summary><ul>{% for line in i.items %}<li><span>{{ line.text }}</span><span class="actions"><a href="/transactions/{{ line.id }}?edit=1" aria-label="Editar {{ line.description }}">✎ Editar</a><a class="bad" href="/transactions/{{ line.id }}/delete?from=cards" aria-label="Excluir {{ line.description }}">🗑 Excluir</a></span></li>{% endfor %}</ul></details>
     {% if i.open %}<form method="post" action="/invoices/{{ i.id }}/pay" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}">
-      <input type="hidden" name="open" value="{{ i.open_cents }}"><label>Valor (vazio = tudo)<input name="amount" inputmode="decimal"></label><label>Pago em<input type="date" name="on" value="{{ today }}"></label><label>Saiu de<select name="wallet">{% for o in wallets %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label><button type="submit">Pagar fatura</button></form>{% endif %}
+      <input type="hidden" name="open" value="{{ i.open_cents }}"><label>Valor (vazio = tudo)<input name="amount" inputmode="decimal" data-money placeholder="tudo"></label><label>Pago em<input type="date" name="on" value="{{ today }}"></label><label>Saiu de<select name="wallet">{% for o in wallets %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label><button type="submit">Pagar fatura</button></form>{% endif %}
   </div>
   {% endfor %}
   <form method="post" action="/cards/{{ c.id }}/archive" data-confirm="Arquivar este cartão?"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><button class="link" type="submit">Arquivar cartão</button></form>

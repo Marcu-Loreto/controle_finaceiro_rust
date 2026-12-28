@@ -1,4 +1,4 @@
-use casa_em_dia::{AppState, config::Config, jobs};
+use casa_em_dia::{AppState, config::Config, integrations::asr, jobs};
 use std::time::{Duration, Instant};
 
 #[tokio::main]
@@ -9,7 +9,9 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "info,sqlx=warn".into()),
         )
         .init();
-    let st = AppState::connect(Config::from_env()?).await?;
+    let cfg = Config::from_env()?;
+    asr::check(&cfg)?;
+    let st = AppState::connect(cfg).await?;
     tracing::info!(simulator = st.cfg.simulator, "worker iniciado");
     let mut last_periodic: Option<Instant> = None;
     loop {

@@ -562,6 +562,33 @@ struct ShowTemplate {
     wallets: Vec<Opt>,
     statuses: Vec<Opt>,
     history: Vec<History>,
+    /// Compra no cartão que ainda pode ter valor, data, cartão e parcelas corrigidos.
+    purchase: Option<PurchaseForm>,
+    paid_card: bool,
+    editing: bool,
+}
+
+pub struct PurchaseForm {
+    pub total: String,
+    pub installments: i32,
+    pub first_invoice: String,
+    pub cards: Vec<Opt>,
+}
+
+/// Parcelas ativas da compra: total em centavos, quantidade, primeiro vencimento e cartão.
+async fn purchase_summary(
+    conn: &mut sqlx::PgConnection,
+    hid: Uuid,
+    purchase: Uuid,
+) -> Result<(i64, i64, Option<NaiveDate>, Option<Uuid>)> {
+    Ok(sqlx::query_as(
+        "SELECT COALESCE(SUM(amount_cents),0)::bigint, count(*), min(due_date), (array_agg(card_id))[1]
+         FROM transactions WHERE household_id=$1 AND purchase_id=$2 AND deleted_at IS NULL",
+    )
+    .bind(hid)
+    .bind(purchase)
+    .fetch_one(conn)
+    .await?)
 }
 
 pub async fn show(
@@ -594,7 +621,34 @@ pub async fn show(
             action,
         })
         .collect();
+    let mut conn = st.db.acquire().await?;
+    let paid_card = ledger::card_payment_exists(&mut conn, hid, &t).await?;
+    let purchase = match t.purchase_id.filter(|_| !paid_card && !t.deleted) {
+        Some(id) => {
+            let (total, count, first, card) = purchase_summary(&mut conn, hid, id).await?;
+            let mut cards: Vec<(String, String)> = l
+                .cards
+                .iter()
+                .map(|c| (c.0.to_string(), c.1.clone()))
+                .collect();
+            let current = card.map(|c| c.to_string()).unwrap_or_default();
+            if !cards.iter().any(|c| c.0 == current) {
+                let name = t.card.clone().unwrap_or_default();
+                cards.push((current.clone(), format!("{name} (arquivado)")));
+            }
+            Some(PurchaseForm {
+                total: money::input(total),
+                installments: count as i32,
+                first_invoice: first.map(dates::month_key).unwrap_or_default(),
+                cards: options(cards, &current),
+            })
+        }
+        None => None,
+    };
     render(ShowTemplate {
+        purchase,
+        paid_card,
+        editing: field(&q, "edit") == "1",
         p: Page::new(&house, &csrf, "Lançamento", "list", field(&q, "ok")),
         amount: money::input(t.amount_cents),
         date: dates::iso(t.ref_date),
@@ -641,13 +695,34 @@ pub async fn update(
     Path(id): Path<Uuid>,
     axum::Form(v): FormMap,
 ) -> Result<Response> {
+    let date = date_field(&v, "date")?.ok_or_else(|| AppError::invalid("Informe a data."))?;
+    // Só o formulário de compra no cartão envia o total; `amount` é sempre o valor da própria linha.
+    let purchase = match field(&v, "purchase_total") {
+        "" => None,
+        total => Some(ledger::PurchaseEdit {
+            total: money::parse(total).ok_or_else(|| AppError::invalid("Valor inválido."))?,
+            date,
+            card: uuid_field(&v, "card").ok_or_else(|| AppError::invalid("Escolha o cartão."))?,
+            installments: field(&v, "installments")
+                .parse()
+                .map_err(|_| AppError::invalid("Quantidade de parcelas inválida."))?,
+            first_invoice: dates::parse_month(field(&v, "first_invoice")),
+        }),
+    };
+    let mut tx = st.db.begin().await?;
+    let old = ledger::get(&mut tx, house.actor.household, id).await?;
+    let amount = match &purchase {
+        Some(_) => old.amount_cents,
+        None => {
+            money::parse(field(&v, "amount")).ok_or_else(|| AppError::invalid("Valor inválido."))?
+        }
+    };
     let edit = ledger::Edit {
         description: field(&v, "description").into(),
-        amount: money::parse(field(&v, "amount"))
-            .ok_or_else(|| AppError::invalid("Valor inválido."))?,
+        amount,
         category: uuid_field(&v, "category"),
         responsible: responsible_from(&v),
-        date: date_field(&v, "date")?.ok_or_else(|| AppError::invalid("Informe a data."))?,
+        date,
         due: date_field(&v, "due")?,
         status: field(&v, "status").into(),
         settled_on: date_field(&v, "settled_on")?,
@@ -656,11 +731,114 @@ pub async fn update(
         note: field(&v, "note").into(),
         version: field(&v, "version").parse().unwrap_or(0),
         future: field(&v, "scope") == "future",
+        purchase,
     };
-    let mut tx = st.db.begin().await?;
     ledger::update(&mut tx, house.actor, id, edit).await?;
+    // Se a compra passou a ter menos parcelas e esta deixou de existir, mostra a primeira.
+    let mut show = id;
+    if let Some(p) = old.purchase_id {
+        show = sqlx::query_scalar(
+            "SELECT id FROM transactions WHERE household_id=$1 AND purchase_id=$2 AND deleted_at IS NULL
+             ORDER BY (id=$3) DESC, installment_no LIMIT 1",
+        )
+        .bind(house.actor.household)
+        .bind(p)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(id);
+    }
     tx.commit().await?;
-    Ok(Redirect::to(&format!("/transactions/{id}?ok=salvo")).into_response())
+    Ok(Redirect::to(&format!("/transactions/{show}?ok=salvo")).into_response())
+}
+
+#[derive(Template)]
+#[template(path = "delete.html")]
+struct DeleteTemplate {
+    p: Page,
+    id: Uuid,
+    version: i32,
+    question: String,
+    scope: String,
+    /// Valor já pago que será estornado; vazio se não houver pagamento.
+    paid: String,
+    back: &'static str,
+}
+
+/// Confirmação explícita antes de excluir: nada é apagado por um único toque.
+pub async fn confirm_delete(
+    State(st): State<AppState>,
+    house: House,
+    Extension(csrf): Extension<Csrf>,
+    Path((id, action)): Path<(Uuid, String)>,
+    Query(q): QueryMap,
+) -> Result<Response> {
+    if action != "delete" {
+        return Err(AppError::NotFound);
+    }
+    let hid = house.actor.household;
+    let mut conn = st.db.acquire().await?;
+    let t = ledger::get(&mut conn, hid, id).await?;
+    if t.deleted {
+        return Ok(Redirect::to(&format!("/transactions/{id}")).into_response());
+    }
+    let mut amount = t.amount_cents;
+    let mut scope = String::new();
+    if let Some(p) = t.purchase_id {
+        let (total, count, ..) = purchase_summary(&mut conn, hid, p).await?;
+        amount = total;
+        if count > 1 {
+            scope = format!("A exclusão vale para a compra inteira, com {count} parcelas.");
+        }
+    } else if t.has_parts || t.split_of.is_some() {
+        amount = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount_cents),0)::bigint FROM transactions
+             WHERE household_id=$1 AND (id=$2 OR split_of=$2) AND deleted_at IS NULL",
+        )
+        .bind(hid)
+        .bind(t.split_of.unwrap_or(id))
+        .fetch_one(&mut *conn)
+        .await?;
+        scope = "Os pagamentos parciais ligados a este lançamento também serão excluídos.".into();
+    }
+    let what = match t.kind.as_str() {
+        "income" => "a receita",
+        "transfer" => "a transferência",
+        _ => "a despesa",
+    };
+    let paid = if ledger::card_payment_exists(&mut conn, hid, &t).await? {
+        money::brl(
+            sqlx::query_scalar(
+                "SELECT COALESCE(SUM(amount_cents),0)::bigint FROM transactions
+                 WHERE household_id=$1 AND (id=$2 OR purchase_id=$3) AND status='settled' AND deleted_at IS NULL",
+            )
+            .bind(hid)
+            .bind(id)
+            .bind(t.purchase_id)
+            .fetch_one(&mut *conn)
+            .await?,
+        )
+    } else {
+        String::new()
+    };
+    render(DeleteTemplate {
+        p: Page::new(&house, &csrf, "Excluir lançamento", "list", ""),
+        id,
+        version: t.version,
+        question: format!(
+            "Excluir {what} {} no valor de {}?",
+            t.description,
+            money::brl(amount)
+        ),
+        scope,
+        paid,
+        back: if field(&q, "from") == "cards" {
+            "/cards"
+        } else {
+            "/transactions"
+        },
+    })
+    .map(IntoResponse::into_response)
 }
 
 pub async fn action(
@@ -695,11 +873,19 @@ pub async fn action(
             format!("/transactions/{id}?ok=pago")
         }
         "delete" => {
-            ledger::set_deleted(&mut tx, house.actor, id, true).await?;
+            let seen = field(&v, "version");
+            let current = ledger::get(&mut tx, house.actor.household, id).await?;
+            if !seen.is_empty() && seen.parse() != Ok(current.version) {
+                return Err(AppError::invalid(
+                    "Este lançamento mudou. Confira os dados e confirme de novo.",
+                ));
+            }
+            let reverse = field(&v, "reverse_payment") == "yes";
+            ledger::set_deleted(&mut tx, house.actor, id, true, reverse).await?;
             format!("/transactions/{id}?ok=excluido")
         }
         "restore" => {
-            ledger::set_deleted(&mut tx, house.actor, id, false).await?;
+            ledger::set_deleted(&mut tx, house.actor, id, false, false).await?;
             format!("/transactions/{id}?ok=restaurado")
         }
         _ => return Err(AppError::NotFound),

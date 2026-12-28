@@ -7,7 +7,86 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   let dirty = false;
 
+  // Valores em reais: os dois últimos dígitos digitados são os centavos. Só texto e inteiros.
+  const MAX_CENTS = 100000000000;
+  const money = (sign, digits) => {
+    const d = digits.replace(/^0+(?=\d)/, "").padStart(3, "0");
+    return `${sign}R$ ${d.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${d.slice(-2)}`;
+  };
+  // Valor pronto (colado ou vindo do servidor) é sempre lido em reais: "150" = R$ 150,00.
+  function readReais(text, signed) {
+    let s = text.replace(/\s/g, ""), sign = "";
+    if (signed && s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+    s = s.replace(/^r\$/i, "");
+    const m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$/.exec(s) || /^(\d+)\.(\d{1,2})$/.exec(s);
+    return m ? money(sign, m[1].replace(/\./g, "") + (m[2] || "").padEnd(2, "0")) : null;
+  }
+  const digitsOf = (v) => v.replace(/\D/g, "");
+  function keep(i) {
+    i.dataset.prev = i.value;
+    i.setCustomValidity(Number(digitsOf(i.value)) > MAX_CENTS ? "O valor máximo é R$ 1.000.000.000,00." : "");
+  }
+  function takeReady(i, text) {
+    const value = readReais(text.trim(), i.hasAttribute("data-signed"));
+    if (value === null) {
+      i.value = i.dataset.prev || "";
+      i.setCustomValidity("Não entendi este valor. Use, por exemplo, 1.250,90.");
+      i.reportValidity();
+      return;
+    }
+    i.value = value;
+    keep(i);
+  }
+  function typed(i, inputType) {
+    let fromEnd = i.value.length - i.selectionEnd;
+    const sign = i.hasAttribute("data-signed") && i.value.startsWith("-") ? "-" : "";
+    let digits = digitsOf(i.value).slice(0, 15);
+    // Apagar só o ponto ou a vírgula apaga o dígito anterior, para o cursor não travar.
+    if (inputType === "deleteContentBackward" && digits === digitsOf(i.dataset.prev || "")) {
+      const before = digitsOf(i.value.slice(0, i.selectionEnd)).length;
+      if (before) digits = digits.slice(0, before - 1) + digits.slice(before);
+    }
+    const emptied = inputType.startsWith("delete") && /^0*$/.test(digits);
+    i.value = !digits || emptied ? sign : money(sign, digits);
+    fromEnd = Math.min(fromEnd, i.value.length);
+    i.setSelectionRange(i.value.length - fromEnd, i.value.length - fromEnd);
+    keep(i);
+  }
+  function setupMoney() {
+    $$("input[data-money]").forEach((i) => {
+      // O teclado só numérico é seguro apenas com a máscara ativa; sem ela o HTML mantém "decimal".
+      i.inputMode = "numeric";
+      if (!i.placeholder || i.placeholder === "0,00") i.placeholder = "R$ 0,00";
+      const value = i.value && readReais(i.value, i.hasAttribute("data-signed"));
+      if (value) i.value = value;
+      keep(i);
+    });
+  }
+  const isMoney = (el) => el instanceof HTMLInputElement && el.hasAttribute("data-money") && !el.readOnly;
+  document.addEventListener("paste", (e) => {
+    if (!isMoney(e.target)) return;
+    e.preventDefault();
+    takeReady(e.target, e.clipboardData.getData("text"));
+    dirty = true;
+  });
+  document.addEventListener("input", (e) => {
+    if (!isMoney(e.target)) return;
+    const type = e.inputType || "insertReplacementText";
+    const data = e.data ?? (type === "insertReplacementText" ? e.target.value : "");
+    // Sugestão da área de transferência do teclado chega como texto pronto, sem evento "paste".
+    if (type.startsWith("insert") && data.length > 1 && /[.,$]/.test(data)) takeReady(e.target, data);
+    else typed(e.target, type);
+  });
+  // Toque no campo leva o cursor ao fim, para os dígitos entrarem pelos centavos.
+  const toEnd = (e) => {
+    const i = e.target;
+    if (isMoney(i) && i.selectionStart === i.selectionEnd) i.setSelectionRange(i.value.length, i.value.length);
+  };
+  document.addEventListener("focusin", (e) => setTimeout(() => toEnd(e)));
+  document.addEventListener("click", toEnd);
+
   function setup() {
+    setupMoney();
     const hash = location.hash.slice(1);
     $$("[data-from-hash]").forEach((i) => { if (hash) { i.value = hash; history.replaceState(null, "", location.pathname); } });
     togglePayment();

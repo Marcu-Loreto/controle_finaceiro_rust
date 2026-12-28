@@ -466,6 +466,7 @@ pub async fn list(conn: &mut PgConnection, hid: Uuid, f: &Filter) -> Result<Vec<
     };
     let sql = format!(
         "{TX_SELECT} WHERE t.household_id=$1 AND (t.deleted_at IS NOT NULL) = $2
+         AND NOT ($2 AND t.purchase_id IS NULL AND t.installment_no IS NOT NULL)
          AND ($3::date IS NULL OR {date} >= $3) AND ($4::date IS NULL OR {date} <= $4)
          AND ($5::text IS NULL OR t.kind=$5) AND ($6::uuid IS NULL OR t.category_id=$6)
          AND (NOT $7 OR t.responsible_id IS NOT DISTINCT FROM $8)
@@ -521,6 +522,163 @@ pub struct Edit {
     pub version: i32,
     /// Aplicar também às próximas ocorrências da recorrência.
     pub future: bool,
+    /// Correção de uma compra inteira no cartão; `None` não mexe em valor, data, cartão ou parcelas.
+    pub purchase: Option<PurchaseEdit>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PurchaseEdit {
+    pub total: i64,
+    pub date: NaiveDate,
+    pub card: Uuid,
+    pub installments: u32,
+    pub first_invoice: Option<NaiveDate>,
+}
+
+pub const PAID_CARD_PURCHASE: &str = "Esta compra já tem pagamento registrado na fatura (total ou parcial). Para preservar o histórico de pagamentos, valor, data, cartão e parcelas não podem ser alterados. Se o lançamento estiver errado, exclua-o autorizando o estorno e registre novamente.";
+
+/// Trava as faturas ligadas ao lançamento (mesma ordem de `pay_invoice`) e diz se já houve pagamento.
+pub async fn card_payment_exists(conn: &mut PgConnection, hid: Uuid, t: &Tx) -> Result<bool> {
+    if t.invoice_id.is_none() {
+        return Ok(false);
+    }
+    sqlx::query(
+        "SELECT id FROM invoices WHERE household_id=$1 AND id IN
+           (SELECT invoice_id FROM transactions WHERE household_id=$1 AND (id=$2 OR purchase_id=$3))
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(hid)
+    .bind(t.id)
+    .bind(t.purchase_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM transactions WHERE household_id=$1 AND (id=$2 OR purchase_id=$3)
+           AND status='settled' AND deleted_at IS NULL)",
+    )
+    .bind(hid)
+    .bind(t.id)
+    .bind(t.purchase_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+#[derive(sqlx::FromRow)]
+struct Parcel {
+    id: Uuid,
+    amount_cents: i64,
+    ref_date: NaiveDate,
+    due_date: NaiveDate,
+    card_id: Uuid,
+}
+
+/// Recalcula as parcelas de uma compra sem pagamento, reaproveitando as linhas existentes.
+async fn reschedule(conn: &mut PgConnection, a: Actor, t: &Tx, p: &PurchaseEdit) -> Result<bool> {
+    let purchase = t
+        .purchase_id
+        .ok_or_else(|| AppError::invalid("Este lançamento não é uma compra no cartão."))?;
+    let paid = card_payment_exists(conn, a.household, t).await?;
+    let rows: Vec<Parcel> = sqlx::query_as(
+        "SELECT id,amount_cents,ref_date,due_date,card_id FROM transactions
+         WHERE household_id=$1 AND purchase_id=$2 AND deleted_at IS NULL ORDER BY installment_no FOR UPDATE",
+    )
+    .bind(a.household)
+    .bind(purchase)
+    .fetch_all(&mut *conn)
+    .await?;
+    let Some(head) = rows.first() else {
+        return Err(AppError::NotFound);
+    };
+    let total: i64 = rows.iter().map(|r| r.amount_cents).sum();
+    let first_now = dates::month_start(head.due_date);
+    let moved = p.date != head.ref_date || p.card != head.card_id;
+    let chosen = p.first_invoice.map(dates::month_start);
+    let resized = p.total != total || p.installments as usize != rows.len();
+    if !moved && !resized && chosen.is_none_or(|m| m == first_now) {
+        return Ok(false);
+    }
+    if paid {
+        return Err(AppError::invalid(PAID_CARD_PURCHASE));
+    }
+    // O cartão atual continua válido mesmo arquivado; trocar exige um cartão ativo.
+    let days: Option<(i32, i32)> = sqlx::query_as(
+        "SELECT closing_day, due_day FROM cards WHERE household_id=$1 AND id=$2 AND (NOT archived OR id=$3)",
+    )
+    .bind(a.household)
+    .bind(p.card)
+    .bind(head.card_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let c = days
+        .map(|(c, d)| Card {
+            closing: c as u32,
+            due: d as u32,
+        })
+        .ok_or_else(|| AppError::invalid("Escolha um cartão válido."))?;
+    if p.total <= 0 || p.total > money::MAX_CENTS {
+        return Err(AppError::invalid("Informe um valor válido."));
+    }
+    if !(1..=48).contains(&p.installments) || i64::from(p.installments) > p.total {
+        return Err(AppError::invalid("Quantidade de parcelas inválida."));
+    }
+    // A primeira fatura só é recalculada se a data ou o cartão mudarem e ninguém escolher outra.
+    let first = match chosen {
+        Some(m) if m != first_now => m,
+        _ if moved => dates::month_start(dates::invoice_cycle(p.date, c.closing, c.due).1),
+        _ => first_now,
+    };
+    for (i, value) in money::split(p.total, p.installments)
+        .into_iter()
+        .enumerate()
+    {
+        let month = dates::add_months(first, i as i32);
+        let (invoice, due) = invoice_for(conn, a.household, p.card, &c, month).await?;
+        let id = match rows.get(i) {
+            Some(r) => r.id,
+            None => {
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO transactions (id,household_id,kind,description,amount_cents,category_id,responsible_id,ref_date,due_date,status,
+                       payment_method,wallet_id,card_id,invoice_id,purchase_id,author_id,channel,note)
+                     SELECT $3,household_id,kind,description,amount_cents,category_id,responsible_id,ref_date,due_date,status,
+                       payment_method,wallet_id,card_id,invoice_id,purchase_id,author_id,channel,note
+                     FROM transactions WHERE household_id=$1 AND id=$2",
+                )
+                .bind(a.household)
+                .bind(head.id)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+                id
+            }
+        };
+        sqlx::query(
+            "UPDATE transactions SET amount_cents=$3,ref_date=$4,due_date=$5,card_id=$6,invoice_id=$7,
+               installment_no=$8,installment_count=$9,version=version+1,updated_at=now()
+             WHERE household_id=$1 AND id=$2",
+        )
+        .bind(a.household)
+        .bind(id)
+        .bind(value)
+        .bind(p.date)
+        .bind(due)
+        .bind(p.card)
+        .bind(invoice)
+        .bind(i as i32 + 1)
+        .bind(p.installments as i32)
+        .execute(&mut *conn)
+        .await?;
+    }
+    // Parcelas que deixaram de existir: exclusão lógica e desligadas da compra, para que
+    // "desfazer" a compra não as traga de volta em duplicidade.
+    for r in rows.iter().skip(p.installments as usize) {
+        sqlx::query("UPDATE transactions SET deleted_at=now(), purchase_id=NULL, version=version+1, updated_at=now() WHERE household_id=$1 AND id=$2")
+            .bind(a.household)
+            .bind(r.id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(true)
 }
 
 pub async fn update(conn: &mut PgConnection, a: Actor, id: Uuid, mut e: Edit) -> Result<()> {
@@ -556,11 +714,18 @@ pub async fn update(conn: &mut PgConnection, a: Actor, id: Uuid, mut e: Edit) ->
         ));
     }
     if old.invoice_id.is_some() {
-        // Parcelas preservam a soma exata e são liquidadas pela fatura.
-        if e.amount != old.amount_cents {
-            return Err(AppError::invalid(
-                "Para mudar o valor de uma compra no cartão, exclua e registre novamente.",
-            ));
+        // Parcelas preservam a soma exata (só mudam pela compra inteira) e são liquidadas pela fatura.
+        if old.purchase_id.is_some() {
+            if e.purchase.is_none() && e.amount != old.amount_cents {
+                return Err(AppError::invalid(
+                    "Para mudar o valor, corrija a compra inteira.",
+                ));
+            }
+            e.amount = old.amount_cents;
+        } else if e.amount != old.amount_cents
+            && card_payment_exists(conn, a.household, &old).await?
+        {
+            return Err(AppError::invalid(PAID_CARD_PURCHASE));
         }
         e.payment = old.payment_method.clone();
         e.wallet = old.wallet_id;
@@ -637,6 +802,14 @@ pub async fn update(conn: &mut PgConnection, a: Actor, id: Uuid, mut e: Edit) ->
             .execute(&mut *conn)
             .await?;
     }
+    let mut rescheduled = None;
+    if let Some(p) = &e.purchase {
+        if reschedule(conn, a, &old, p).await? {
+            rescheduled = Some(
+                json!({"total": p.total, "parcelas": p.installments, "data": p.date, "cartao": p.card}),
+            );
+        }
+    }
     if let (true, Some(rec)) = (e.future, old.recurrence_id) {
         sqlx::query("UPDATE recurrences SET description=$3,amount_cents=$4,category_id=$5,responsible_id=$6 WHERE household_id=$1 AND id=$2")
             .bind(a.household)
@@ -662,7 +835,7 @@ pub async fn update(conn: &mut PgConnection, a: Actor, id: Uuid, mut e: Edit) ->
         .execute(&mut *conn)
         .await?;
     }
-    audit(conn, a, "transaction", Some(id), "alterado", json!({"antes": old, "novo_valor": e.amount, "nova_situacao": e.status, "proximas": e.future})).await
+    audit(conn, a, "transaction", Some(id), "alterado", json!({"antes": old, "novo_valor": e.amount, "nova_situacao": e.status, "proximas": e.future, "compra": rescheduled})).await
 }
 
 /// Liquida o mesmo compromisso previsto.
@@ -779,8 +952,26 @@ pub async fn settle_part(
 }
 
 /// Exclui (ou restaura) com histórico. Em compras parceladas afeta todas as parcelas.
-pub async fn set_deleted(conn: &mut PgConnection, a: Actor, id: Uuid, deleted: bool) -> Result<()> {
+/// Excluir uma compra com pagamento retira o pagamento do caixa: só com `reverse_payment`.
+pub async fn set_deleted(
+    conn: &mut PgConnection,
+    a: Actor,
+    id: Uuid,
+    deleted: bool,
+    reverse_payment: bool,
+) -> Result<()> {
     let old = get(conn, a.household, id).await?;
+    let paid = deleted && card_payment_exists(conn, a.household, &old).await?;
+    if paid && !reverse_payment {
+        return Err(AppError::invalid(
+            "Esta compra já tem pagamento na fatura. Para excluir, autorize o estorno na tela de confirmação.",
+        ));
+    }
+    if !deleted && old.purchase_id.is_none() && old.installment_no.is_some() {
+        return Err(AppError::invalid(
+            "Esta parcela foi substituída quando a compra foi corrigida.",
+        ));
+    }
     sqlx::query(
         "UPDATE transactions SET deleted_at = CASE WHEN $4 THEN now() END, version=version+1, updated_at=now()
          WHERE household_id=$1 AND (id=$2 OR ($3::uuid IS NOT NULL AND purchase_id=$3) OR id=$5 OR split_of=$5)",
@@ -798,7 +989,7 @@ pub async fn set_deleted(conn: &mut PgConnection, a: Actor, id: Uuid, deleted: b
         "transaction",
         Some(id),
         if deleted { "excluído" } else { "restaurado" },
-        json!({"descricao": old.description, "valor": old.amount_cents}),
+        json!({"descricao": old.description, "valor": old.amount_cents, "estornou_pagamento": paid}),
     )
     .await
 }
