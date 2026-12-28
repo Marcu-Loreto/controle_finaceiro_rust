@@ -10,6 +10,7 @@ use base64::Engine;
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike, Utc};
 use chrono_tz::America::Sao_Paulo;
 use sqlx::{Connection, PgConnection};
+use tracing::Instrument;
 use uuid::Uuid;
 
 const MAX_ATTEMPTS: i32 = 5;
@@ -104,7 +105,9 @@ async fn respond_event(
         phone: ev.phone.clone(),
     };
     let text = if ev.kind == "audio" {
-        match transcript(st, conn, ev).await? {
+        // O número do evento correlaciona os registros desta mensagem.
+        let span = tracing::info_span!("asr", event = ev.id);
+        match transcript(st, conn, ev).instrument(span).await? {
             Ok(Some(t)) => t,
             Ok(None) => return Ok(vec![]),
             Err(reply) => return Ok(vec![reply]),
@@ -113,6 +116,11 @@ async fn respond_event(
         ev.body.clone().unwrap_or_default()
     };
     let mut replies = dialog::handle(st, conn, &contact, &text).await?;
+    if ev.kind == "audio" && st.cfg.asr.show_transcript {
+        if let Some(first) = replies.first_mut() {
+            *first = format!("Entendi seu áudio como:\n“{}”\n\n{first}", text.trim());
+        }
+    }
     // No teste com arquivo, mostra o que o Whisper entendeu.
     if st.cfg.simulator
         && ev
@@ -160,6 +168,7 @@ async fn transcript(
                 Ok(t) => Ok(Some(t)),
                 Err(asr::AsrError::Invalid(m)) => ask_text(m),
                 Err(asr::AsrError::Unavailable) => ask_text("Não consigo ouvir áudios agora."),
+                Err(asr::AsrError::Silence) => Err(SILENCE.to_string()),
                 Err(asr::AsrError::Failed) => ask_text("Não consegui transcrever o áudio."),
             });
         }
@@ -173,15 +182,54 @@ async fn transcript(
     let Some(client) = evolution::Client::from_config(&st.cfg) else {
         return Ok(ask_text("Não consigo ouvir áudios agora."));
     };
+    if st.cfg.asr.processing_notice {
+        notify_processing(st, &client, ev).await?;
+    }
+    let started = std::time::Instant::now();
     let bytes = match client.media(&media, st.cfg.audio_max_bytes).await {
         Ok(b) => b,
         Err(e) => return Err(crate::error::AppError::Internal(e)),
     };
+    if st.cfg.asr.log_metrics {
+        tracing::info!(
+            download_ms = started.elapsed().as_millis() as u64,
+            "asr_audio_downloaded"
+        );
+    }
     Ok(match asr::transcribe(&st.cfg, &bytes).await {
         Ok(t) => Ok(Some(t)),
         Err(asr::AsrError::Invalid(m)) => ask_text(m),
+        Err(asr::AsrError::Silence) => Err(SILENCE.to_string()),
+        Err(_) if st.cfg.asr.mode == Some(asr::settings::Mode::Groq) => Err(
+            "Não consegui transcrever o áudio agora. Tente de novo em instantes ou envie por texto."
+                .to_string(),
+        ),
         Err(_) => ask_text("Não consegui transcrever o áudio."),
     })
+}
+
+const SILENCE: &str = "Não consegui identificar claramente o conteúdo do áudio. Pode gravar novamente ou enviar sua mensagem por texto?";
+
+/// Aviso opcional, no máximo um por mensagem. É enviado na hora, porque a fila de saída só
+/// anda depois que a transcrição termina; falhar aqui não impede o processamento.
+async fn notify_processing(
+    st: &AppState,
+    client: &evolution::Client,
+    ev: &Event,
+) -> crate::error::Result<()> {
+    const NOTICE: &str = "Recebi seu áudio. Estou transcrevendo…";
+    let first = sqlx::query("INSERT INTO outbox (instance,phone,body,dedupe_key,status) VALUES ($1,$2,'',$3,'sent') ON CONFLICT (dedupe_key) DO NOTHING")
+        .bind(&ev.instance)
+        .bind(&ev.phone)
+        .bind(format!("evt:{}:notice", ev.id))
+        .execute(&st.db)
+        .await?
+        .rows_affected()
+        == 1;
+    if first && !st.cfg.simulator && client.send_text(&ev.phone, NOTICE).await.is_err() {
+        tracing::warn!("falha ao enviar o aviso de processamento");
+    }
+    Ok(())
 }
 
 /// Entrega uma resposta da outbox. Falha de envio nunca refaz lançamentos.
