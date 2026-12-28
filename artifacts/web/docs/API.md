@@ -16,7 +16,8 @@ Todas as rotas de dados usam somente a casa ativa da sessão.
 | `GET /dashboard?month=AAAA-MM` | painel |
 | `GET /transactions`, `/expenses`, `/income` | extrato; filtros abaixo |
 | `GET /transactions/new`; `POST /transactions`; `GET/POST /transactions/{id}` | criar e corrigir |
-| `POST /transactions/{id}/{settle,partial,delete,restore}` | liquidar, baixar parte (`amount`, `on`, `version`), excluir, desfazer |
+| `GET /transactions/{id}/delete` | confirmação antes de excluir |
+| `POST /transactions/{id}/{settle,partial,delete,restore}` | liquidar, baixar parte (`amount`, `on`, `version`), excluir (`version`; `reverse_payment=yes` se a compra tiver pagamento), desfazer |
 | `GET/POST /budget`; `POST /recurrences`, `/recurrences/{id}/end` | limites e recorrências |
 | `GET/POST /cards`; `GET /cards/suggest?card=&date=` (JSON); `POST /invoices/{id}/pay` (`amount` opcional, `open` = saldo visto, em centavos) | cartões |
 | `GET/POST /goals`; `POST /goals/{id}/{contribute,delete}` | metas |

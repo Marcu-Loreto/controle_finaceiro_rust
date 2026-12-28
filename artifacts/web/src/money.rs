@@ -25,6 +25,9 @@ pub fn input(cents: i64) -> String {
     format!("{sign}{},{:02}", v / 100, v % 100)
 }
 
+/// Maior valor aceito: R$ 1.000.000.000,00 (o mesmo limite do banco).
+pub const MAX_CENTS: i64 = 100_000_000_000;
+
 /// Aceita "250", "250.00", "1.250,90", "R$ 1.250,90", "1250,9". Nunca usa ponto flutuante.
 pub fn parse(text: &str) -> Option<i64> {
     let s: String = text
@@ -67,7 +70,7 @@ pub fn parse(text: &str) -> Option<i64> {
     let dec: i64 = format!("{dec:0<2}").parse().ok()?;
     int.checked_mul(100)?
         .checked_add(dec)
-        .filter(|v| *v <= 100_000_000_000)
+        .filter(|v| *v <= MAX_CENTS)
 }
 
 /// Divide em parcelas cuja soma é exata; centavos excedentes vão às primeiras.

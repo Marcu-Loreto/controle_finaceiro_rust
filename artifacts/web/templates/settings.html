@@ -40,7 +40,7 @@
 </section>
 {% if p.admin %}
 <section class="panel"><h2>Carteiras e saldo inicial</h2>
-{% for w in wallets %}<form method="post" action="/settings/wallet" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ w.id }}"><label>{{ w.name }} ({{ w.kind }})<input name="opening" inputmode="decimal" value="{{ w.opening }}"></label><button class="ghost" type="submit">Salvar saldo inicial</button></form>{% endfor %}
+{% for w in wallets %}<form method="post" action="/settings/wallet" class="row"><input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="id" value="{{ w.id }}"><label>{{ w.name }} ({{ w.kind }})<input name="opening" inputmode="decimal" value="{{ w.opening }}" data-money data-signed></label><label class="check"><input type="checkbox" name="negative" {% if w.negative %}checked{% endif %}> Saldo negativo</label><button class="ghost" type="submit">Salvar saldo inicial</button></form>{% endfor %}
 <form method="post" action="/settings/new-wallet" class="row" data-once><input type="hidden" name="_csrf" value="{{ p.csrf }}"><label>Nova carteira de dinheiro<input name="name" required maxlength="40"></label><button type="submit">Criar</button></form>
 </section>
 <section class="panel"><h2>Faixas de comprometimento (%)</h2>

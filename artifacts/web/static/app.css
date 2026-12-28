@@ -105,3 +105,9 @@ main .banner{margin:8px 0}
 code.wrap{overflow-wrap:anywhere}
 .chat pre{white-space:pre-wrap;background:var(--soft);border-radius:12px;padding:10px 12px;font:inherit;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:no-preference){.hero,.items li{animation:rise .25s ease-out}@keyframes rise{from{opacity:0;transform:translateY(6px)}}.bar i{transition:width .4s}}
+.actions{display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap}
+.actions a,.items .actions a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:var(--brand-strong);text-decoration:none}
+.actions a.bad,.items .actions a.bad{color:var(--bad)}
+.items .actions{border-top:1px solid var(--line)}
+.invoice li{margin:6px 0}
+label.check{display:flex;gap:8px;align-items:center;min-height:44px}label.check input{width:auto}

@@ -5,6 +5,7 @@
     <span class="what"><strong>{{ i.description }}</strong><small>{{ i.date }} · {{ i.meta }}</small></span>
     <span class="value"><strong>{{ i.amount }}</strong><small class="tag {{ i.status }}">{{ i.status }}{% if i.deleted %} · excluído{% endif %}</small></span>
   </a>
+  {% if i.deleted == false %}<div class="actions"><a href="/transactions/{{ i.id }}?edit=1" aria-label="Editar {{ i.description }}">✎ Editar</a><a class="bad" href="/transactions/{{ i.id }}/delete" aria-label="Excluir {{ i.description }}">🗑 Excluir</a></div>{% endif %}
 </li>
 {% endfor %}
 </ul>

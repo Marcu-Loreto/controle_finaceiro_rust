@@ -59,3 +59,6 @@ O worker precisa de saída para a internet (rede não marcada como `internal`).
 - **Voltar a versão:** recoloque `casa-em-dia:1.1.0-rc.2` em `app` e `worker`. Não há migração.
 
 Nunca use `down -v` nem remova volumes.
+
+## Atualização para 1.2.1-rc.1
+Veja [RELEASE_REPORT_v1.2.1-rc.1.md](RELEASE_REPORT_v1.2.1-rc.1.md#procedimento-de-implantação).

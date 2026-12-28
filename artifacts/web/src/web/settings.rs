@@ -21,6 +21,7 @@ pub struct Wallet {
     pub name: String,
     pub kind: String,
     pub opening: String,
+    pub negative: bool,
 }
 
 #[derive(Template)]
@@ -147,7 +148,8 @@ async fn view(
                     _ => "dinheiro",
                 }
                 .into(),
-                opening: money::input(v),
+                opening: money::input(v.saturating_abs()),
+                negative: v < 0,
             })
             .collect(),
         bands,
@@ -345,6 +347,7 @@ pub async fn action(
                 "wallet" => {
                     let raw = field(&f, "opening");
                     let (neg, raw) = raw.strip_prefix('-').map_or((false, raw), |r| (true, r));
+                    let neg = neg || f.contains_key("negative");
                     let v = money::parse(raw)
                         .ok_or_else(|| AppError::invalid("Saldo inicial inválido."))?;
                     sqlx::query(

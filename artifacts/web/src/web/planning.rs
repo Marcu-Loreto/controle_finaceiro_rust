@@ -233,13 +233,19 @@ pub async fn end_recurrence(
     Ok(Redirect::to("/budget?ok=salvo").into_response())
 }
 
+pub struct Line {
+    pub id: Uuid,
+    pub description: String,
+    pub text: String,
+}
+
 pub struct Invoice {
     pub id: Uuid,
     pub title: String,
     pub total: String,
     pub open: bool,
     pub open_cents: i64,
-    pub items: Vec<String>,
+    pub items: Vec<Line>,
 }
 pub struct CardView {
     pub id: Uuid,
@@ -315,15 +321,17 @@ pub async fn cards(
                     open_cents: open,
                     items: items
                         .iter()
-                        .map(|r| {
-                            format!(
+                        .map(|r| Line {
+                            id: r.id,
+                            description: r.description.clone(),
+                            text: format!(
                                 "{} · {} · {}/{} · {}",
                                 dates::br(r.ref_date),
                                 r.description,
                                 r.installment_no.unwrap_or(1),
                                 r.installment_count.unwrap_or(1),
                                 money::brl(r.amount_cents)
-                            )
+                            ),
                         })
                         .collect(),
                 })
@@ -564,6 +572,7 @@ pub async fn goal_action(
             let raw = field(&f, "amount");
             let (negative, raw) = raw.strip_prefix('-').map_or((false, raw), |r| (true, r));
             let value = money::parse(raw).ok_or_else(|| AppError::invalid("Valor inválido."))?;
+            let negative = negative || field(&f, "op") == "withdraw";
             sqlx::query("UPDATE goals SET saved_cents = GREATEST(saved_cents + $3, 0) WHERE household_id=$1 AND id=$2")
                 .bind(hid)
                 .bind(id)

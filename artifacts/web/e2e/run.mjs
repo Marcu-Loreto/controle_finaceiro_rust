@@ -57,7 +57,7 @@ try {
     await page.getByRole("button", { name: "salário" }).click();
     await submit(page, "Salvar");
     await page.getByRole("link", { name: "Novo lançamento" }).click();
-    await page.getByLabel("Valor (R$)").fill("7000");
+    await page.getByLabel("Valor (R$)").fill("7000,00");
     await page.getByRole("button", { name: "supermercado" }).click();
     await submit(page, "Salvar");
     await page.getByText("Salvo com sucesso.").waitFor();
@@ -71,12 +71,12 @@ try {
     await desktop.page.goto(`${BASE}/transactions/new`);
     await desktop.page.getByLabel("Valor (R$)").fill("123,45");
     await page.goto(`${BASE}/transactions/new`);
-    await page.getByLabel("Valor (R$)").fill("500");
+    await page.getByLabel("Valor (R$)").fill("500,00");
     await page.getByRole("button", { name: "gasolina" }).click();
     await page.getByLabel("Situação").selectOption("planned");
     await submit(page, "Salvar");
     await desktop.page.getByText("Há atualizações de outra sessão.").waitFor({ timeout: 6000 });
-    assert.equal(await desktop.page.getByLabel("Valor (R$)").inputValue(), "123,45");
+    assert.equal(await desktop.page.getByLabel("Valor (R$)").inputValue(), "R$ 123,45");
   });
 
   await step("painel no celular e no desktop sem rolagem horizontal", async () => {
@@ -124,12 +124,12 @@ try {
 
   await step("sem rede: avisa e não simula gravação", async () => {
     await page.goto(`${BASE}/transactions/new`);
-    await page.getByLabel("Valor (R$)").fill("9");
+    await page.getByLabel("Valor (R$)").fill("9,00");
     await page.getByRole("button", { name: "lanche" }).click();
     await phone.context.setOffline(true);
     await page.getByRole("button", { name: "Salvar" }).click();
     await page.getByText("Sem conexão. Nada será gravado").waitFor();
-    assert.equal(await page.getByLabel("Valor (R$)").inputValue(), "9");
+    assert.equal(await page.getByLabel("Valor (R$)").inputValue(), "R$ 9,00");
     await phone.context.setOffline(false);
     await page.goto(`${BASE}/transactions`);
     assert.equal(await page.getByText("-R$ 9,00").count(), 0);
@@ -137,7 +137,7 @@ try {
 
   await step("lançamento completo em 1440 px e pagamento parcial em 360 px", async () => {
     await desktop.page.goto(`${BASE}/transactions/new`);
-    await desktop.page.getByLabel("Valor (R$)").fill("100");
+    await desktop.page.getByLabel("Valor (R$)").fill("100,00");
     await desktop.page.getByRole("button", { name: "luz" }).click();
     await desktop.page.getByLabel("Situação").selectOption("planned");
     await noOverflow(desktop.page, "formulário 1440");
@@ -146,7 +146,7 @@ try {
     await page.goto(`${BASE}/expenses`);
     await page.locator(".items a", { hasText: "Luz" }).click();
     await page.getByText("Pagar só uma parte").click();
-    await page.getByLabel("Valor da parte (R$)").fill("40");
+    await page.getByLabel("Valor da parte (R$)").fill("40,00");
     await noOverflow(page, "pagamento parcial 360");
     await submit(page, "Registrar parte");
     await page.getByText("saldo restante").first().waitFor();
@@ -206,7 +206,7 @@ try {
 
   await step("PWA: sem rede, abre a tela genérica e não confirma envios", async () => {
     await page.goto(`${BASE}/transactions/new`);
-    await page.getByLabel("Valor (R$)").fill("8");
+    await page.getByLabel("Valor (R$)").fill("8,00");
     await page.getByRole("button", { name: "lanche" }).click();
     await phone.context.setOffline(true);
     // form.submit() ignora o bloqueio do app.js, como uma queda no meio do envio.
@@ -229,6 +229,103 @@ try {
     assert.equal((await page.evaluate(() => caches.keys())).length, 2);
     await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Atualizar", exact: true }).click()]);
     await page.waitForFunction(async (old) => { const k = await caches.keys(); return k.length === 1 && k[0] !== old; }, before[0]);
+  });
+
+  const sql = (q) => execSync("psql \"$DATABASE_URL\" -tAc \"$Q\"", { env: { ...process.env, Q: q } }).toString().trim();
+  const stored = (name) => sql(`SELECT string_agg(amount_cents::text, ',') FROM transactions WHERE description='${name}' AND deleted_at IS NULL`);
+
+  await step("máscara de valor: digitar, apagar, colar e limite", async () => {
+    await page.goto(`${BASE}/transactions/new`);
+    const field = page.getByLabel("Valor (R$)");
+    assert.equal(await field.getAttribute("inputmode"), "numeric");
+    for (const [typed, shown] of [["1", "0,01"], ["12", "0,12"], ["125", "1,25"], ["1253", "12,53"], ["12532", "125,32"], ["15000", "150,00"], ["125090", "1.250,90"]]) {
+      await field.fill("");
+      await field.pressSequentially(typed);
+      assert.equal(await field.inputValue(), `R$ ${shown}`, typed);
+    }
+    await field.press("Backspace");
+    assert.equal(await field.inputValue(), "R$ 125,09");
+    for (let i = 0; i < 5; i++) await field.press("Backspace");
+    assert.equal(await field.inputValue(), "", "apagar tudo deixa o campo vazio");
+    const paste = (text) => field.evaluate((el, text) => {
+      const data = new DataTransfer();
+      data.setData("text", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+    for (const [text, shown] of [["125,32", "125,32"], ["R$ 125,32", "125,32"], ["1.250,90", "1.250,90"], ["R$ 1.250,90", "1.250,90"], ["150", "150,00"], ["125.32", "125,32"]]) {
+      await paste(text);
+      assert.equal(await field.inputValue(), `R$ ${shown}`, text);
+    }
+    await paste("1,250.90");
+    assert.equal(await field.inputValue(), "R$ 125,32", "valor ambíguo é recusado");
+    assert.equal(await field.evaluate((el) => el.checkValidity()), false);
+    await field.fill("");
+    await field.pressSequentially("100000000001");
+    assert.equal(await field.evaluate((el) => el.checkValidity()), false, "acima do limite");
+  });
+
+  await step("caso relatado: digitar, corrigir pela fatura e excluir com confirmação (360 px)", async () => {
+    await page.goto(`${BASE}/cards`);
+    await page.getByLabel("Apelido (nunca o número)").fill("Azul");
+    await page.getByLabel("Dia do fechamento").fill("25");
+    await page.getByLabel("Dia do vencimento").fill("5");
+    await submit(page, "Adicionar cartão");
+    for (const [name, digits] of [["Farmácia", "1253200"], ["Remédio", "12532"]]) {
+      await page.goto(`${BASE}/transactions/new`);
+      await page.getByLabel("Valor (R$)").pressSequentially(digits);
+      await page.getByRole("button", { name: "lanche" }).click();
+      await page.getByLabel("Descrição").fill(name);
+      await page.getByLabel("Pagamento").selectOption("credito");
+      await page.locator("select[name=card]").selectOption({ label: "Azul" });
+      await submit(page, "Salvar");
+    }
+    assert.equal(stored("Farmácia"), "1253200");
+    assert.equal(stored("Remédio"), "12532");
+
+    await page.goto(`${BASE}/cards`);
+    await page.getByText("R$ 12.657,32").waitFor();
+    await page.getByText("Ver parcelas").click();
+    await noOverflow(page, "fatura 360");
+    await page.screenshot({ path: `${SHOTS}/fatura-360.png`, fullPage: true });
+    await page.getByRole("link", { name: "Editar Farmácia" }).click();
+    const total = page.getByLabel("Valor total da compra (R$)");
+    assert.equal(await total.inputValue(), "R$ 12.532,00");
+    await submit(page, "Salvar correção");
+    assert.equal(stored("Farmácia"), "1253200", "salvar sem mexer preserva o valor");
+    await page.goto(page.url().replace("?ok=salvo", "?edit=1"));
+    await total.fill("");
+    await total.pressSequentially("12532");
+    await noOverflow(page, "edição 360");
+    await submit(page, "Salvar correção");
+    assert.equal(stored("Farmácia"), "12532");
+    await page.goto(`${BASE}/cards`);
+    await page.getByText("R$ 250,64").waitFor();
+
+    await page.getByText("Ver parcelas").click();
+    await page.getByRole("link", { name: "Excluir Farmácia" }).click();
+    await page.getByText("Excluir a despesa Farmácia no valor de R$ 125,32?").waitFor();
+    await noOverflow(page, "confirmação 360");
+    await page.screenshot({ path: `${SHOTS}/excluir-360.png` });
+    await page.getByRole("link", { name: "Cancelar" }).click();
+    assert.equal(stored("Farmácia"), "12532");
+    await page.getByText("Ver parcelas").click();
+    await page.getByRole("link", { name: "Excluir Farmácia" }).click();
+    await submit(page, "Confirmar exclusão");
+    assert.equal(stored("Farmácia"), "");
+    await page.goto(`${BASE}/cards`);
+    await page.locator(".invoice strong", { hasText: "R$ 125,32" }).waitFor();
+    // A parcela aparece no mês do vencimento da fatura; "previsto" lista todos os meses.
+    await page.goto(`${BASE}/transactions?status=planned`);
+    assert.equal(await page.getByRole("link", { name: "Excluir Remédio" }).count(), 1);
+    await noOverflow(page, "lançamentos 360");
+    await page.screenshot({ path: `${SHOTS}/lancamentos-360.png`, fullPage: true });
+  });
+
+  await step("campo vazio no pagamento da fatura continua pagando tudo", async () => {
+    await page.goto(`${BASE}/cards`);
+    assert.equal(await page.getByLabel("Valor (vazio = tudo)").inputValue(), "");
+    await submit(page, "Pagar fatura");
+    assert.equal(sql("SELECT status FROM transactions WHERE description='Remédio'"), "settled");
   });
 
   await step("telas em 320 e 430 px sem rolagem horizontal", async () => {

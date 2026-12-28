@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Excluir lançamento</h1>
+<section class="panel">
+  <p><strong>{{ question }}</strong></p>
+  {% if scope != "" %}<p>{{ scope }}</p>{% endif %}
+  <p class="muted">O histórico é preservado e a exclusão pode ser desfeita.</p>
+  <form method="post" action="/transactions/{{ id }}/delete" data-once>
+    <input type="hidden" name="_csrf" value="{{ p.csrf }}"><input type="hidden" name="version" value="{{ version }}">
+    {% if paid != "" %}<p class="banner warn" role="alert">Já há {{ paid }} pagos na fatura. Excluir estorna esse pagamento: o valor volta ao saldo.</p>
+    <label class="check"><input type="checkbox" name="reverse_payment" value="yes" required> Autorizo estornar o pagamento</label>{% endif %}
+    <div class="row"><a class="button ghost" href="{{ back }}">Cancelar</a><button type="submit" class="danger">Confirmar exclusão</button></div>
+  </form>
+</section>
+{% endblock %}
